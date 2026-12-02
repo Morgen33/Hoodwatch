@@ -55,3 +55,13 @@ a.link:hover { text-decoration: underline; }
   font-variant-emoji: emoji;
   font-weight: 400;
 }
+
+/* Sponsor and recap reports print cleanly to PDF. */
+@media print {
+  :root { --text: #111; --muted: #555; --panel: #fff; --panel-2: #f2f2f4; --line: #ddd; --accent: #5a8a00; }
+  .no-print { display: none !important; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .card { background: #fff !important; border-color: #ddd !important; break-inside: avoid; }
+  .muted, .label { color: #555 !important; }
+  table.tbl th, table.tbl td { border-color: #ddd !important; }
+}
