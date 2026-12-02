@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
 import { fmtDate, fmtNum } from "@/lib/format";
 import type { Giveaway, Summary } from "@/lib/types";
-import { Timeline } from "./Timeline";
+import { PeakTimeline } from "@/components/PeakTimeline";
+import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stats";
 import { GiveawayPanel } from "./GiveawayPanel";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { CopyButton } from "@/components/CopyButton";
@@ -24,13 +25,14 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     .maybeSingle();
   if (!space) notFound();
 
-  const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }] = await Promise.all([
+  const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }, rx] = await Promise.all([
     supabase.rpc("space_summary", { p_space: id }),
     supabase.from("giveaways").select("*").eq("space_uuid", id).order("drawn_at", { ascending: false }),
     supabase.rpc("space_analytics", { p_space: id }),
     user
       ? supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle()
       : Promise.resolve({ data: null as { x_handle: string | null } | null }),
+    fetchReactions(supabase, { spaces: [id] }, 200_000),
   ]);
   const a = analytics as Analytics | null;
   const raw = summary as Summary;
@@ -38,6 +40,11 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     ? { ...raw, emojis: mergeEmojiTallies(raw.emojis ?? []), leaderboard: mergeLeaderboard(raw.leaderboard ?? []) }
     : raw;
   const live = isLive(space.ended_at, space.last_activity_at);
+  const span = rx.rows.length ? rx.rows[rx.rows.length - 1].t - rx.rows[0].t : 0;
+  const bucketSecs = s?.bucket_secs || pickBucketSecs(span);
+  const buckets = bucketize(rx.rows, bucketSecs);
+  const peaks = findPeaks(buckets, 5);
+  const occupancy = (s?.occupancy ?? []).map((o) => ({ t: +new Date(o.t), n: o.n }));
   const h = await headers();
   const shareUrl = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}/s/${space.share_slug}`;
 
@@ -81,6 +88,8 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
         <div className="flex flex-wrap gap-2">
           <a className="btn" href={`/api/export/space/${id}`}>Export CSV</a>
           <a className="btn" href={`/api/recap/${id}`} target="_blank" rel="noreferrer">Recap card</a>
+          <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
+          <Link className="btn" href={`/dashboard/compare?ids=${id}`}>Compare</Link>
           <Link className="btn btn-primary" href={`/dashboard/campaigns?space=${id}`}>Make allowlist</Link>
         </div>
       </div>
@@ -127,7 +136,8 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
       {a && <InsightGrid a={a} total={s.total} unique={s.unique} />}
       {a && <OnStage a={a} />}
 
-      <Timeline timeline={s.timeline} occupancy={s.occupancy} bucketSecs={s.bucket_secs} />
+      <PeakTimeline buckets={buckets} occupancy={occupancy} bucketSecs={bucketSecs} peaks={peaks} />
+      {rx.truncated && <p className="text-xs muted -mt-4">Timeline uses the first 200,000 reactions of this Space.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="card p-0 overflow-x-auto">

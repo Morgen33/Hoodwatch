@@ -10,14 +10,17 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
 
   const nav = [
     ["/dashboard", "Spaces"],
+    ["/dashboard/compare", "Compare"],
+    ["/dashboard/community", "Community"],
     ["/dashboard/regulars", "Regulars"],
+    ["/dashboard/sponsors", "Sponsors"],
     ["/dashboard/campaigns", "Allowlists"],
     ["/dashboard/extension", "Extension"],
   ];
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="border-b" style={{ borderColor: "var(--line)" }}>
+      <header className="border-b no-print" style={{ borderColor: "var(--line)" }}>
         <div className="mx-auto max-w-6xl px-5 h-14 flex items-center gap-6">
           <Link href="/dashboard" className="font-black tracking-tight text-lg">
             tapped<span style={{ color: "var(--accent)" }}>in</span>
