@@ -252,3 +252,39 @@ export function uniqueEmojis(list: string[]): string[] {
   }
   return out;
 }
+
+
+/** Official X Spaces reaction bar (May 2024+): these ten, no 🔥. */
+export const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"] as const;
+
+/**
+ * Fold skin-tone modifiers into the base emoji for giveaway scoring.
+ * 👏🏽 and 👏 both become 👏; 👩🏽‍💻 becomes 👩‍💻. ZWJ combos and flags stay intact.
+ * Hearts are already merged by canonicalEmoji (❤ = ❤️).
+ */
+export function baseEmoji(input: string): string {
+  const canon = canonicalEmoji(input);
+  if (!canon) return input;
+  const stripped = String.fromCodePoint(
+    ...[...canon].map((ch) => ch.codePointAt(0)!).filter((cp) => !SKIN.has(cp)),
+  );
+  return canonicalEmoji(stripped) || stripped;
+}
+
+/** How many of this person's reactions count as the given base emoji. */
+export function countTowardBase(emojis: Record<string, number> | undefined, base: string): number {
+  const b = baseEmoji(base);
+  let n = 0;
+  for (const [k, c] of Object.entries(emojis || {})) if (baseEmoji(k) === b) n += c;
+  return n;
+}
+
+/** Unique base forms, official ten first, then any extras seen in the data (e.g. legacy 🔥). */
+export function giveawayEmojiChoices(seen: string[]): string[] {
+  const extra = new Set<string>();
+  for (const e of seen) {
+    const b = baseEmoji(e);
+    if (b && !(SPACE_REACTIONS as readonly string[]).includes(b)) extra.add(b);
+  }
+  return [...SPACE_REACTIONS, ...[...extra].sort()];
+}

@@ -15,7 +15,7 @@ import { mergeEmojiTallies, mergeLeaderboard, uniqueEmojis } from "@/lib/emoji";
 
 export default async function SpacePage({ params }: PageProps<"/dashboard/spaces/[id]">) {
   const { id } = await params;
-  const { supabase } = await getUser();
+  const { supabase, user } = await getUser();
 
   const { data: space } = await supabase
     .from("spaces")
@@ -24,10 +24,13 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     .maybeSingle();
   if (!space) notFound();
 
-  const [{ data: summary }, { data: giveaways }, { data: analytics }] = await Promise.all([
+  const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }] = await Promise.all([
     supabase.rpc("space_summary", { p_space: id }),
     supabase.from("giveaways").select("*").eq("space_uuid", id).order("drawn_at", { ascending: false }),
     supabase.rpc("space_analytics", { p_space: id }),
+    user
+      ? supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle()
+      : Promise.resolve({ data: null as { x_handle: string | null } | null }),
   ]);
   const a = analytics as Analytics | null;
   const raw = summary as Summary;
@@ -40,7 +43,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
 
   async function toggleShare() {
     "use server";
-    const { supabase } = await getUser();
+    const { supabase, user } = await getUser();
     await supabase.from("spaces").update({ share_public: !space!.share_public }).eq("id", id);
     revalidatePath(`/dashboard/spaces/${id}`);
   }
@@ -48,7 +51,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
   async function rename(formData: FormData) {
     "use server";
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);
-    const { supabase } = await getUser();
+    const { supabase, user } = await getUser();
     await supabase.from("spaces").update({ title: title || null }).eq("id", id);
     revalidatePath(`/dashboard/spaces/${id}`);
   }
@@ -158,7 +161,16 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           )}
         </div>
 
-        <GiveawayPanel spaceId={id} emojis={uniqueEmojis(s.emojis.map((e) => e.emoji))} initial={(giveaways ?? []) as Giveaway[]} />
+        <GiveawayPanel
+          spaceId={id}
+          emojis={uniqueEmojis(s.emojis.map((e) => e.emoji))}
+          initial={(giveaways ?? []) as Giveaway[]}
+          leaderboard={s.leaderboard ?? []}
+          hostHandle={a?.host?.handle ?? null}
+          cohosts={(a?.cohosts ?? []).map((c) => c.handle)}
+          speakers={(a?.speakers ?? []).map((sp) => sp.handle)}
+          selfHandle={profile?.x_handle ?? null}
+        />
       </div>
     </div>
   );
