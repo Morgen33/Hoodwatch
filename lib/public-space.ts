@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { cache } from "react";
 import { SUPABASE_KEY, SUPABASE_URL } from "./supabase/env";
+import { mergeEmojiTallies, mergeLeaderboard } from "./emoji";
 
 export type PublicSpace = {
   found: true;
@@ -23,5 +24,11 @@ export const getPublicSpace = cache(async (slug: string): Promise<PublicSpace | 
   if (!/^[a-f0-9]{6,32}$/.test(slug)) return null;
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
   const { data } = await sb.rpc("public_space", { p_slug: slug });
-  return data && (data as { found: boolean }).found ? (data as PublicSpace) : null;
+  if (!data || !(data as { found: boolean }).found) return null;
+  const space = data as PublicSpace;
+  return {
+    ...space,
+    emojis: mergeEmojiTallies(space.emojis ?? []),
+    leaderboard: mergeLeaderboard(space.leaderboard ?? []),
+  };
 });

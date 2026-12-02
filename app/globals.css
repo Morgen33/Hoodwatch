@@ -48,3 +48,10 @@ a.link { color: var(--accent); }
 a.link:hover { text-decoration: underline; }
 .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .pill-live { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* Color emoji — not Geist, which renders text-default glyphs like ❤ as a white/outlined heart. */
+.emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+  font-variant-emoji: emoji;
+  font-weight: 400;
+}

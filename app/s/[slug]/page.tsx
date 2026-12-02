@@ -76,7 +76,7 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
             <div className="font-bold">Emojis</div>
             {s.emojis.map((e) => (
               <div key={e.emoji} className="flex items-center gap-3 text-sm">
-                <span className="text-xl w-7 text-center">{e.emoji}</span>
+                <span className="emoji text-xl w-7 text-center">{e.emoji}</span>
                 <div className="flex-1 h-2.5 rounded-full overflow-hidden" style={{ background: "var(--panel-2)" }}>
                   <div className="h-full rounded-full" style={{ width: `${Math.max(3, (e.n / maxE) * 100)}%`, background: "var(--accent)" }} />
                 </div>

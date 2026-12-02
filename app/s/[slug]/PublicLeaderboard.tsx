@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { mergeLeaderboard } from "@/lib/emoji";
 
 type Row = { username: string; display_name: string | null; total: number; emojis: Record<string, number> };
 
@@ -10,7 +11,7 @@ export function PublicLeaderboard({ rows }: { rows: Row[] }) {
   const [showAll, setShowAll] = useState(false);
 
   // rank is fixed by the full list, so searching doesn't renumber people
-  const ranked = useMemo(() => rows.map((r, i) => ({ ...r, rank: i + 1 })), [rows]);
+  const ranked = useMemo(() => mergeLeaderboard(rows).map((r, i) => ({ ...r, rank: i + 1 })), [rows]);
   const filtered = q.trim()
     ? ranked.filter((r) => (r.username + " " + (r.display_name ?? "")).toLowerCase().includes(q.trim().toLowerCase().replace(/^@/, "")))
     : ranked;
@@ -41,7 +42,7 @@ export function PublicLeaderboard({ rows }: { rows: Row[] }) {
               <span className="font-extrabold tabular-nums">{nf.format(u.total)}</span>
               {Object.entries(u.emojis).sort((a, b) => b[1] - a[1]).map(([e, n]) => (
                 <span key={e} className="whitespace-nowrap">
-                  {e}<span className="text-xs muted ml-0.5 tabular-nums">{nf.format(n)}</span>
+                  <span className="emoji">{e}</span><span className="text-xs muted ml-0.5 tabular-nums">{nf.format(n)}</span>
                 </span>
               ))}
             </span>

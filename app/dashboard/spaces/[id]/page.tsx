@@ -11,6 +11,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { isLive } from "@/lib/live";
 import { headers } from "next/headers";
 import { InsightGrid, OnStage, HostLine, type Analytics } from "@/components/SpaceInsights";
+import { mergeEmojiTallies, mergeLeaderboard, uniqueEmojis } from "@/lib/emoji";
 
 export default async function SpacePage({ params }: PageProps<"/dashboard/spaces/[id]">) {
   const { id } = await params;
@@ -29,7 +30,10 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     supabase.rpc("space_analytics", { p_space: id }),
   ]);
   const a = analytics as Analytics | null;
-  const s = summary as Summary;
+  const raw = summary as Summary;
+  const s: Summary = raw
+    ? { ...raw, emojis: mergeEmojiTallies(raw.emojis ?? []), leaderboard: mergeLeaderboard(raw.leaderboard ?? []) }
+    : raw;
   const live = isLive(space.ended_at, space.last_activity_at);
   const h = await headers();
   const shareUrl = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}/s/${space.share_slug}`;
@@ -110,7 +114,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           <div className="label">Top emojis</div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-lg">
             {s.emojis.slice(0, 5).map((e) => (
-              <span key={e.emoji}>{e.emoji}<span className="text-sm muted ml-1">{fmtNum(e.n)}</span></span>
+              <span key={e.emoji}><span className="emoji">{e.emoji}</span><span className="text-sm muted ml-1">{fmtNum(e.n)}</span></span>
             ))}
             {!s.emojis.length && <span className="muted text-sm">—</span>}
           </div>
@@ -143,7 +147,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
                     <td>
                       <div className="flex flex-wrap gap-x-2.5 gap-y-1">
                         {Object.entries(u.emojis).sort((a, b) => b[1] - a[1]).map(([e, n]) => (
-                          <span key={e} className="whitespace-nowrap">{e}<span className="text-xs muted ml-0.5">{fmtNum(n)}</span></span>
+                          <span key={e} className="whitespace-nowrap"><span className="emoji">{e}</span><span className="text-xs muted ml-0.5">{fmtNum(n)}</span></span>
                         ))}
                       </div>
                     </td>
@@ -154,7 +158,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           )}
         </div>
 
-        <GiveawayPanel spaceId={id} emojis={s.emojis.map((e) => e.emoji)} initial={(giveaways ?? []) as Giveaway[]} />
+        <GiveawayPanel spaceId={id} emojis={uniqueEmojis(s.emojis.map((e) => e.emoji))} initial={(giveaways ?? []) as Giveaway[]} />
       </div>
     </div>
   );

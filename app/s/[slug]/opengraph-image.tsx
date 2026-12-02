@@ -28,7 +28,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
         <div style={{ display: "flex", gap: 22, marginTop: 20, fontSize: 30 }}>
           {emojis.map((e) => (
             <div key={e.emoji} style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <span>{e.emoji}</span><span style={{ fontSize: 22, color: "#8b8b96" }}>{e.n.toLocaleString()}</span>
+              <span style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif' }}>{e.emoji}</span><span style={{ fontSize: 22, color: "#8b8b96" }}>{e.n.toLocaleString()}</span>
             </div>
           ))}
         </div>

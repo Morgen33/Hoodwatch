@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getUser } from "@/lib/supabase/server";
 import type { Summary } from "@/lib/types";
+import { mergeLeaderboard, mergeEmojiTallies } from "@/lib/emoji";
 
 // Shareable recap card: top reactors of a Space. Only the host can generate it.
 export async function GET(_req: Request, ctx: RouteContext<"/api/recap/[id]">) {
@@ -14,7 +15,10 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/recap/[id]">) {
     supabase.rpc("space_summary", { p_space: id }),
   ]);
   if (!space) return new Response("Not found", { status: 404 });
-  const s = summary as Summary;
+  const raw = summary as Summary;
+  const s: Summary = raw
+    ? { ...raw, emojis: mergeEmojiTallies(raw.emojis ?? []), leaderboard: mergeLeaderboard(raw.leaderboard ?? []) }
+    : raw;
   const top = s.leaderboard.slice(0, 8);
   const date = new Date(space.started_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 

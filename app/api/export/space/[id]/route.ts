@@ -1,5 +1,6 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
+import { canonicalEmoji } from "@/lib/emoji";
 
 // Full reaction log for one Space, paged past the 1000-row API limit.
 export async function GET(_req: Request, ctx: RouteContext<"/api/export/space/[id]">) {
@@ -20,7 +21,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/export/space/[i
       .order("id")
       .range(from, from + 999);
     if (error) return new Response(error.message, { status: 500 });
-    for (const r of data) rows.push([r.reacted_at, r.x_username, r.x_display_name, r.x_user_id, r.emoji]);
+    for (const r of data) rows.push([r.reacted_at, r.x_username, r.x_display_name, r.x_user_id, canonicalEmoji(r.emoji)]);
     if (data.length < 1000 || from > 500_000) break;
   }
 

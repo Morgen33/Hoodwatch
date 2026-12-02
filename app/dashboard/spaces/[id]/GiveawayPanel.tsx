@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Giveaway } from "@/lib/types";
 import { fmtTime } from "@/lib/format";
+import { canonicalEmoji, uniqueEmojis } from "@/lib/emoji";
 
 export function GiveawayPanel({ spaceId, emojis, initial }: { spaceId: string; emojis: string[]; initial: Giveaway[] }) {
   const [emoji, setEmoji] = useState("");
@@ -48,7 +49,7 @@ export function GiveawayPanel({ spaceId, emojis, initial }: { spaceId: string; e
           <span className="label">Emoji to enter</span>
           <select className="input" value={emoji} onChange={(e) => setEmoji(e.target.value)}>
             <option value="">Any reaction</option>
-            {emojis.map((e) => <option key={e} value={e}>{e}</option>)}
+            {uniqueEmojis(emojis).map((e) => <option key={e} value={e} className="emoji">{e}</option>)}
           </select>
         </label>
         <label className="space-y-1">
@@ -84,7 +85,7 @@ export function GiveawayPanel({ spaceId, emojis, initial }: { spaceId: string; e
           {draws.map((g) => (
             <div key={g.id} className="text-sm rounded-lg p-2" style={{ background: "var(--panel-2)" }}>
               <button className="w-full flex justify-between text-left" onClick={() => setOpen(open === g.id ? null : g.id)}>
-                <span><b>@{g.winner_username}</b> <span className="muted">· {g.emoji_filter ?? "any"} · {g.entrants.length} entrants</span></span>
+                <span><b>@{g.winner_username}</b> <span className="muted">· {g.emoji_filter ? <span className="emoji">{canonicalEmoji(g.emoji_filter)}</span> : "any"} · {g.entrants.length} entrants</span></span>
                 <span className="muted">{fmtTime(g.drawn_at)}</span>
               </button>
               {open === g.id && (
