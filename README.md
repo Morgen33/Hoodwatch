@@ -2,8 +2,6 @@
 
 See who's really in the room. Tapped In tracks every emoji reaction in your X Spaces by account, then turns it into live leaderboards, provably fair giveaways, a regulars list across Spaces, and wallet allowlists.
 
-Born in a Hoodstreet Space.
-
 ## What's in here
 
 | Path | What it is |
@@ -13,7 +11,7 @@ Born in a Hoodstreet Space.
 | `proxy.ts` | Keeps the Supabase session fresh, guards `/dashboard` |
 | `lib/supabase/` | Supabase clients (browser + server) |
 
-**Backend:** Supabase project `hoodwatch` (`gyspxodpxmpzxwskrbia`). Every table has RLS: hosts only ever see their own data. Writes from the extension go through `ingest_events()`, authorized by a per-host key (stored as a sha256 hash). Giveaways (`draw_giveaway`) and wallet claims (`claim_status` / `submit_claim`) are database functions, so the rules can't be bypassed from the browser.
+**Backend:** Supabase (project ref `gyspxodpxmpzxwskrbia`; internal project id unchanged). Every table has RLS: hosts only ever see their own data. Writes from the extension go through `ingest_events()`, authorized by a per-host key (stored as a sha256 hash). Giveaways (`draw_giveaway`) and wallet claims (`claim_status` / `submit_claim`) are database functions, so the rules can't be bypassed from the browser.
 
 ## Features
 - **Sign in with X** (Supabase Auth, X OAuth 2.0)

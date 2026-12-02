@@ -20,7 +20,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="flex-1">
       <section className="mx-auto max-w-5xl px-5 pt-20 pb-14">
-        <div className="pill pill-live mb-6">● born in a Hoodstreet Space</div>
+        <div className="pill pill-live mb-6">● built for X Space hosts</div>
         <h1 className="text-5xl sm:text-6xl font-black tracking-tight leading-[1.02]">
           See who&apos;s really <span style={{ color: "var(--accent)" }}>in the room.</span>
         </h1>

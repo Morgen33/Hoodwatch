@@ -49,7 +49,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
       <form action={create} className="card grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
         <label className="space-y-1 sm:col-span-2">
           <span className="label">Name</span>
-          <input name="title" required maxLength={120} className="input" placeholder="Hoodstreet OG allowlist" />
+          <input name="title" required maxLength={120} className="input" placeholder="Top reactors allowlist" />
         </label>
         <label className="space-y-1">
           <span className="label">Who qualifies</span>

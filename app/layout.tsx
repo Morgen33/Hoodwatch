@@ -9,6 +9,17 @@ const geistMono = GeistMono;
 export const metadata: Metadata = {
   title: "Tapped In — see who's in your Space",
   description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+  applicationName: "Tapped In",
+  openGraph: {
+    siteName: "Tapped In",
+    title: "Tapped In — see who's in your Space",
+    description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Tapped In — see who's in your Space",
+    description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
