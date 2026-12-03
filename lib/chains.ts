@@ -2,9 +2,11 @@
 // all agree. The database repeats the same shape checks (wallet_chain_ok) so nothing odd gets stored.
 //
 // "ethereum" covers every EVM chain (Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract,
-// and so on): they all share one 0x address, so one entry works on all of them.
+// Robinhood Chain and so on): they all share one 0x address, so one entry works on all of them.
+// "robinhood" is the same 0x check, offered as its own option so a host can lock a list to Robinhood Chain
+// (Robinhood's EVM Layer 2, built on Arbitrum).
 
-export const CHAIN_IDS = ["solana", "ethereum", "bitcoin", "sui", "aptos", "ton", "cosmos"] as const;
+export const CHAIN_IDS = ["solana", "ethereum", "robinhood", "bitcoin", "sui", "aptos", "ton", "cosmos"] as const;
 export type ChainId = (typeof CHAIN_IDS)[number];
 export type CampaignChain = ChainId | "any";
 
@@ -14,7 +16,12 @@ export const CHAINS: Record<ChainId, ChainInfo> = {
   solana: { label: "Solana", hint: "Solana", placeholder: "Solana address" },
   ethereum: {
     label: "Ethereum & EVM chains",
-    hint: "Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract and other EVM chains",
+    hint: "Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract, Robinhood Chain and other EVM chains",
+    placeholder: "0x… (40 characters)",
+  },
+  robinhood: {
+    label: "Robinhood Chain",
+    hint: "Robinhood Chain (EVM Layer 2, built on Arbitrum — same 0x address as Ethereum)",
     placeholder: "0x… (40 characters)",
   },
   bitcoin: { label: "Bitcoin", hint: "Bitcoin, including Ordinals (bc1p… taproot)", placeholder: "bc1… or 1… / 3…" },
@@ -141,6 +148,7 @@ function bech32Prefix(s: string, forceM?: boolean): string | null {
 const TESTS: Record<ChainId, (a: string) => boolean> = {
   solana: (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a),
   ethereum: (a) => /^0x[0-9a-fA-F]{40}$/.test(a),
+  robinhood: (a) => /^0x[0-9a-fA-F]{40}$/.test(a),
   bitcoin: (a) => {
     if (/^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(a)) return base58CheckOk(a);
     if (/^bc1[qp][02-9ac-hj-np-z]{38,58}$/.test(a)) return bech32Prefix(a) === "bc";
@@ -171,7 +179,7 @@ export function detectChains(address: string): ChainId[] {
   // Checksummed formats first: if the checksum passes it is almost certainly that chain.
   for (const c of ["bitcoin", "cosmos"] as const) if (TESTS[c](a)) return [c];
   if (TESTS.ton(a)) return ["ton"];
-  if (TESTS.ethereum(a)) return ["ethereum"];
+  if (TESTS.ethereum(a) || TESTS.robinhood(a)) return ["ethereum"];
   if (TESTS.sui(a)) out.push("sui");
   if (TESTS.aptos(a)) out.push("aptos");
   if (out.length) return out;

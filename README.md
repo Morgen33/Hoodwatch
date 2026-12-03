@@ -19,7 +19,7 @@ See who's really in the room. Tapped In tracks every emoji reaction in your X Sp
 - **Space page:** leaderboard, "when it popped off" timeline (reactions/min + listeners), CSV export, recap card image
 - **Giveaways:** filter by emoji + min reactions, skip past winners, public seed so anyone can verify the draw
 - **Regulars:** everyone who reacted across all your Spaces, OG badge for people at half+ of your Spaces
-- **Allowlists:** public claim page (`/c/<slug>`). Listeners sign in with X; if they hit the reaction threshold they submit a wallet. Chains: Solana, Ethereum and every EVM chain (Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract…), Bitcoin (incl. Ordinals), Sui, Aptos, TON and Cosmos-style bech32. A list can be locked to one chain or take any chain and detect it per wallet (`lib/chains.ts`, `wallet_chain_ok` in Supabase). Export as CSV.
+- **Allowlists:** public claim page (`/c/<slug>`). Listeners sign in with X; if they hit the reaction threshold they submit a wallet. Chains: Solana, Ethereum and every EVM chain (Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract, Robinhood Chain…), Bitcoin (incl. Ordinals), Sui, Aptos, TON and Cosmos-style bech32. A list can be locked to one chain or take any chain and detect it per wallet (`lib/chains.ts`, `wallet_chain_ok` in Supabase). Export as CSV.
 
 ## Run locally
 ```bash

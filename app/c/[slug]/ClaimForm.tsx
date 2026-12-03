@@ -62,7 +62,7 @@ export function ClaimForm({
             : <>We don&apos;t recognize that address yet.</>}
         </p>
       )}
-      {chosen === "ethereum" && <p className="text-xs muted">One 0x address works on every EVM chain: {CHAINS.ethereum.hint}.</p>}
+      {(chosen === "ethereum" || chosen === "robinhood") && <p className="text-xs muted">One 0x address works on every EVM chain, including Robinhood Chain: {CHAINS.ethereum.hint}.</p>}
       <p className="text-xs muted">Public address only. Never share a seed phrase or private key — nobody legit will ever ask for it.</p>
 
       <button className="btn btn-primary w-full justify-center" disabled={busy || !wallet.trim()}>
