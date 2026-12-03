@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { signatureValid } from "@/lib/herera/chain";
-import { LINK_MESSAGE_TTL_MS, linkMessage } from "@/lib/herera/config";
+import { LINK_MESSAGE_TTL_MS, isTeamWallet, linkMessage } from "@/lib/herera/config";
 import { HerEraError, refreshHolder } from "@/lib/herera/holder";
 
 // Links a wallet to the signed-in host after checking they signed our message with it. No transaction, no gas.
+// One wallet per account, and one account per wallet.
 export async function POST(req: Request) {
   const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
   const issuedAt = String(body.issuedAt ?? "");
 
   if (!/^0x[0-9a-f]{40}$/.test(address)) return NextResponse.json({ error: "That isn't an Ethereum address." }, { status: 400 });
+  if (isTeamWallet(address)) return NextResponse.json({ error: "That wallet is a team or mint wallet, so it can't unlock Tapped In." }, { status: 400 });
   if (!/^0x[0-9a-fA-F]+$/.test(signature)) return NextResponse.json({ error: "Missing or malformed signature." }, { status: 400 });
   const age = Date.now() - +new Date(issuedAt);
   if (!(age >= -60_000 && age < LINK_MESSAGE_TTL_MS)) {
@@ -27,9 +29,13 @@ export async function POST(req: Request) {
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "HER ERA verification isn't switched on yet. Check back soon." }, { status: 503 });
 
-  const { data: existing } = await db.from("her_era_wallets").select("user_id").eq("address", address).maybeSingle();
-  if (existing && existing.user_id !== user.id) {
+  const { data: byAddress } = await db.from("her_era_wallets").select("user_id").eq("address", address).maybeSingle();
+  if (byAddress && byAddress.user_id !== user.id) {
     return NextResponse.json({ error: "That wallet is already linked to another Tapped In account." }, { status: 409 });
+  }
+  const { data: byUser } = await db.from("her_era_wallets").select("address").eq("user_id", user.id).maybeSingle();
+  if (byUser && byUser.address !== address) {
+    return NextResponse.json({ error: "You already have a wallet linked. Remove it first if you want to use a different one." }, { status: 409 });
   }
   const { error } = await db.from("her_era_wallets").upsert({ address, user_id: user.id, verified_at: new Date().toISOString() }, { onConflict: "address" });
   if (error) return NextResponse.json({ error: "Couldn't save that wallet. Try again in a minute." }, { status: 500 });
