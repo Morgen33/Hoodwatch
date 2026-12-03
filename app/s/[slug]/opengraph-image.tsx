@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { notFound } from "next/navigation";
 import { getPublicSpace } from "@/lib/public-space";
 
 export const alt = "Space leaderboard on Tapped In";
@@ -9,8 +10,9 @@ export const contentType = "image/png";
 export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const s = await getPublicSpace(slug);
-  const top = s?.leaderboard.slice(0, 5) ?? [];
-  const emojis = s?.emojis.slice(0, 6) ?? [];
+  if (!s) notFound();
+  const top = s.leaderboard.slice(0, 5);
+  const emojis = s.emojis.slice(0, 6);
 
   return new ImageResponse(
     (

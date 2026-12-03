@@ -79,6 +79,11 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     const { supabase, user } = await getUser();
     await supabase.from("spaces").update({ share_public: !space!.share_public }).eq("id", id);
     revalidatePath(`/dashboard/spaces/${id}`);
+    if (space!.share_slug) {
+      revalidatePath(`/s/${space!.share_slug}`);
+      revalidatePath(`/embed/${space!.share_slug}`);
+      revalidatePath(`/api/public/${space!.share_slug}`);
+    }
   }
 
   async function rename(formData: FormData) {
@@ -126,21 +131,21 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
 
       <div className="card space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="font-bold">Public leaderboard</div>
+          <div className="font-bold">Share</div>
           {space.share_public ? <span className="pill pill-live">on</span> : <span className="pill">off</span>}
           <form action={toggleShare} className="ml-auto">
-            <button className="btn btn-ghost">{space.share_public ? "Make private" : "Make public"}</button>
+            <button className={space.share_public ? "btn" : "btn btn-primary"}>{space.share_public ? "Turn sharing off" : "Turn sharing on"}</button>
           </form>
         </div>
         {space.share_public ? (
           <>
             <div className="flex gap-2">
-              <input readOnly value={shareUrl} className="input font-mono text-sm" />
+              <input readOnly value={shareUrl} className="input font-mono text-sm" aria-label="Public leaderboard link" />
               <CopyButton text={shareUrl} />
               <a className="btn btn-primary" href={shareUrl} target="_blank" rel="noreferrer">Open</a>
             </div>
             <p className="text-xs muted">
-              Anyone with the link sees the leaderboard, emoji totals and a reactions-per-minute timeline (no names on the timeline) — live during the Space, final results after. Post it when you wrap up.
+              Anyone with this link sees the leaderboard, emoji totals and a reactions-per-minute timeline (no names on the timeline) — live during the Space, final results after. Turn sharing off and the link stops working.
             </p>
             <div className="pt-2 border-t" style={{ borderColor: "var(--line)" }}>
               {planAllows(ent.plan, "embed") ? (
@@ -151,7 +156,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
             </div>
           </>
         ) : (
-          <p className="text-xs muted">Only you can see this Space&apos;s stats. Make it public to get a shareable link.</p>
+          <p className="text-xs muted">This Space is private — only you can see these stats. New Spaces start this way. Turn sharing on to get a public leaderboard link.</p>
         )}
       </div>
 

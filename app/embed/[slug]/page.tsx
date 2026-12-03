@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { embedAllowed, getPublicSpace } from "@/lib/public-space";
 import { AutoRefresh } from "@/components/AutoRefresh";
 
@@ -12,7 +13,9 @@ export default async function Embed({ params, searchParams }: PageProps<"/embed/
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const n = Math.min(25, Math.max(3, parseInt(one(sp.n), 10) || 10));
   const light = one(sp.theme) === "light";
-  const [found, allowed] = await Promise.all([getPublicSpace(slug), embedAllowed(slug)]);
+  const found = await getPublicSpace(slug);
+  if (!found) notFound();
+  const allowed = await embedAllowed(slug);
   const s = allowed ? found : null;
   const href = `/s/${slug}`;
 
