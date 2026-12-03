@@ -1,18 +1,17 @@
 import Link from "next/link";
-import { profileHref } from "@/components/PersonLink";
 import { getUser } from "@/lib/supabase/server";
 import { fmtNum } from "@/lib/format";
 import { fetchReactions, audienceBySpace, overlapMatrix, overlapSummary, parseIds, one, type SpaceLite } from "@/lib/stats";
 import type { Analytics } from "@/components/SpaceInsights";
 import { SpacePicker } from "@/components/SpacePicker";
 import { LocalTime } from "@/components/LocalTime";
-import { CopyButton } from "@/components/CopyButton";
+import { EmojiMix } from "@/components/compare/EmojiMix";
+import { AudienceOverlap } from "@/components/compare/AudienceOverlap";
+import { SpaceChip } from "@/components/compare/SpaceChip";
+import { cleanTitle, fullTitle } from "@/components/compare/labels";
 import { lockedFor } from "@/components/billing/Gate";
 
 export const metadata = { title: "Compare Spaces — Tapped In" };
-
-// Distinct, CVD-friendly hues for the emoji mix (on the dark surface).
-const MIX = ["#f2a39a", "#5f86e6", "#ff9f43", "#e45bd0", "#3ec7b4", "#f4d03f", "#a78bfa", "#ff6b6b"];
 
 type Sp = SpaceLite & { ended_at: string | null; peak_listeners: number; total_reactions: number };
 
@@ -45,12 +44,8 @@ export default async function Compare({ searchParams }: PageProps<"/dashboard/co
     const unique = aud.get(s.id)?.size ?? 0;
     return { s, a, total: rows.length, unique, emojis };
   });
-  const allEmoji = new Map<string, number>();
-  for (const st of stats) for (const [e, n] of st.emojis) allEmoji.set(e, (allEmoji.get(e) || 0) + n);
-  const topEmoji = [...allEmoji].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([e]) => e);
   const matrix = overlapMatrix(chosen.map((s) => s.id), aud);
   const summary = overlapSummary(chosen.map((s) => s.id), aud);
-  const label = (s: Sp) => s.title || `Space ${s.space_id}`;
 
   type Row = { label: string; values: (number | null)[]; fmt?: (n: number) => string; best?: "max" | "min" | null; hint?: string };
   const pct = (n: number) => `${n}%`;
@@ -91,10 +86,15 @@ export default async function Compare({ searchParams }: PageProps<"/dashboard/co
               <thead>
                 <tr>
                   <th className="w-48"></th>
-                  {chosen.map((s) => (
-                    <th key={s.id} className="min-w-[150px]">
-                      <Link className="font-semibold hover:underline" style={{ color: "var(--text)" }} href={`/dashboard/spaces/${s.id}`}>{label(s)}</Link>
-                      <div className="text-xs muted font-normal"><LocalTime t={s.started_at} fmt="day" /></div>
+                  {chosen.map((s, i) => (
+                    <th key={s.id} className="min-w-[170px]">
+                      <div className="flex items-center gap-2">
+                        <SpaceChip i={i} title={fullTitle(s)} />
+                        <div className="min-w-0">
+                          <Link className="block max-w-[170px] truncate font-semibold hover:underline" style={{ color: "var(--text)" }} href={`/dashboard/spaces/${s.id}`} title={fullTitle(s)}>{cleanTitle(s, 28)}</Link>
+                          <div className="text-xs muted font-normal"><LocalTime t={s.started_at} fmt="day" /></div>
+                        </div>
+                      </div>
                     </th>
                   ))}
                 </tr>
@@ -122,103 +122,10 @@ export default async function Compare({ searchParams }: PageProps<"/dashboard/co
             <p className="px-4 py-3 text-xs muted border-t" style={{ borderColor: "var(--line)" }}>Highlighted = best in the row.</p>
           </section>
 
-          {topEmoji.length > 0 && (
-            <section className="card space-y-3">
-              <div className="font-bold">Emoji mix</div>
-              <div className="flex flex-wrap gap-3 text-sm">
-                {topEmoji.map((e, i) => (
-                  <span key={e} className="inline-flex items-center gap-1.5">
-                    <span className="inline-block w-3 h-3 rounded-sm" style={{ background: MIX[i] }} />
-                    <span className="emoji">{e}</span>
-                  </span>
-                ))}
-                <span className="inline-flex items-center gap-1.5 muted"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: "var(--line)" }} />other</span>
-              </div>
-              <div className="space-y-2">
-                {stats.map((st) => {
-                  const other = st.total - topEmoji.reduce((a, e) => a + (st.emojis.get(e) || 0), 0);
-                  return (
-                    <div key={st.s.id} className="grid grid-cols-[minmax(0,180px)_1fr] items-center gap-3 text-sm">
-                      <span className="truncate">{label(st.s)}</span>
-                      <div className="flex h-5 rounded-md overflow-hidden" style={{ background: "var(--panel-2)" }} title={`${fmtNum(st.total)} reactions`}>
-                        {st.total > 0 && topEmoji.map((e, i) => {
-                          const n = st.emojis.get(e) || 0;
-                          return n ? <div key={e} style={{ width: `${(n / st.total) * 100}%`, background: MIX[i] }} title={`${e} ${fmtNum(n)} (${Math.round((n / st.total) * 100)}%)`} /> : null;
-                        })}
-                        {other > 0 && <div style={{ width: `${(other / st.total) * 100}%`, background: "var(--line)" }} title={`other ${fmtNum(other)}`} />}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+          <EmojiMix spaces={stats.map((st) => ({ ...st.s, total: st.total, emojis: st.emojis }))} />
 
           {chosen.length > 1 && (
-            <section className="card space-y-4">
-              <div>
-                <div className="font-bold">Audience overlap</div>
-                <p className="text-sm muted">Each cell: how many of the row Space&apos;s reactors also reacted in the column Space.</p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th></th>
-                      {chosen.map((s) => <th key={s.id} className="min-w-[120px]">{label(s)}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {chosen.map((a) => (
-                      <tr key={a.id}>
-                        <td className="font-semibold text-sm max-w-[200px] truncate">{label(a)}</td>
-                        {chosen.map((b) => {
-                          if (a.id === b.id) return <td key={b.id} className="muted text-sm">{fmtNum(aud.get(a.id)?.size ?? 0)} people</td>;
-                          const o = matrix.find((m) => m.a === a.id && m.b === b.id)!;
-                          const heat = (o.ofA ?? 0) / 100;
-                          return (
-                            <td key={b.id} style={{ background: `color-mix(in srgb, var(--accent) ${Math.round(heat * 45)}%, transparent)` }}>
-                              <b>{o.ofA ?? 0}%</b> <span className="text-xs muted">({fmtNum(o.shared)})</span>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl p-3" style={{ background: "var(--panel-2)" }}>
-                  <div className="label">Different people</div>
-                  <div className="text-2xl font-extrabold">{fmtNum(summary.union)}</div>
-                  <div className="text-xs muted">reacted in at least one</div>
-                </div>
-                <div className="rounded-xl p-3" style={{ background: "var(--panel-2)" }}>
-                  <div className="label">In all {chosen.length}</div>
-                  <div className="text-2xl font-extrabold">{fmtNum(summary.inAll.length)}</div>
-                  <div className="text-xs muted">your core for these Spaces</div>
-                </div>
-                <div className="rounded-xl p-3" style={{ background: "var(--panel-2)" }}>
-                  <div className="label">Only in one</div>
-                  <div className="text-2xl font-extrabold">{fmtNum([...summary.onlyOne.values()].reduce((a, b) => a + b, 0))}</div>
-                  <div className="text-xs muted">{chosen.map((s) => `${fmtNum(summary.onlyOne.get(s.id) ?? 0)}`).join(" / ")} by Space</div>
-                </div>
-              </div>
-              {summary.inAll.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <div className="label">Showed up to all {chosen.length}</div>
-                    <span className="ml-auto"><CopyButton text={summary.inAll.map((u) => "@" + u).join(" ")} label="Copy @handles" /></span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-sm">
-                    {summary.inAll.slice(0, 60).map((u) => (
-                      <Link key={u} className="rounded-full px-2.5 py-1 hover:opacity-80" style={{ background: "var(--panel-2)" }} href={profileHref(u)}>@{u}</Link>
-                    ))}
-                    {summary.inAll.length > 60 && <span className="muted text-sm self-center">+{summary.inAll.length - 60} more</span>}
-                  </div>
-                </div>
-              )}
-            </section>
+            <AudienceOverlap spaces={chosen} sizes={chosen.map((s) => aud.get(s.id)?.size ?? 0)} matrix={matrix} summary={summary} />
           )}
           {rx.truncated && <p className="text-xs muted">Very large history: overlap uses the first 150,000 reactions in these Spaces.</p>}
         </>
