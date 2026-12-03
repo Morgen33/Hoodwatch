@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { FOUNDING_COUPON, foundingSpotsLeft, getStripe, priceIdFor } from "@/lib/billing/stripe";
+import { getStripe, priceIdFor } from "@/lib/billing/stripe";
 import { LIVE_STATUSES, TRIAL_DAYS, type PaidPlan } from "@/lib/billing/plans";
 
-// Starts Stripe Checkout for Host, Pro or the founding Host price. Form POST from the pricing cards / billing page.
+// Starts Stripe Checkout for Host or Pro. Form POST from the pricing cards / billing page.
 export async function POST(req: Request) {
   const origin = new URL(req.url).origin;
   const back = (q: string) => NextResponse.redirect(`${origin}/dashboard/billing?${q}`, 303);
   const form = await req.formData().catch(() => null);
   const choice = String(form?.get("plan") ?? "host");
-  const founding = choice === "founding";
   const plan: PaidPlan = choice === "pro" ? "pro" : "host";
 
   const { supabase, user } = await getUser();
@@ -27,11 +26,6 @@ export async function POST(req: Request) {
 
   // Already paying or trialing: plan changes and cancellations happen in the customer portal.
   if (sub?.stripe_subscription_id && LIVE_STATUSES.includes(sub.status)) return back("checkout=already");
-
-  if (founding) {
-    const left = await foundingSpotsLeft();
-    if (left === 0) return back("checkout=founding_full");
-  }
 
   try {
     // One Stripe customer per host, tagged with their Supabase user id.
@@ -64,12 +58,12 @@ export async function POST(req: Request) {
       customer: customerId,
       client_reference_id: user.id,
       line_items: [{ price: await priceIdFor(stripe, plan), quantity: 1 }],
-      ...(founding ? { discounts: [{ coupon: FOUNDING_COUPON }] } : { allow_promotion_codes: true }),
+      allow_promotion_codes: true,
       subscription_data: {
         ...(hadTrial ? {} : { trial_period_days: TRIAL_DAYS[plan] }),
-        metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },
+        metadata: { user_id: user.id, plan },
       },
-      metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },
+      metadata: { user_id: user.id, plan },
       integration_identifier: "tappedin-subscribe-qhvzmtra",
       success_url: `${origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
@@ -78,8 +72,6 @@ export async function POST(req: Request) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("checkout failed", msg);
-    // Stripe refuses the coupon once all 25 founding redemptions are used.
-    if (founding && /coupon|redemption|max/i.test(msg)) return back("checkout=founding_full");
     return back("checkout=error");
   }
 }
