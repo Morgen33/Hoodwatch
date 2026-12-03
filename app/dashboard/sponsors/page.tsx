@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { PersonLink } from "@/components/PersonLink";
 import { fmtNum } from "@/lib/format";
-import { loadSponsor, parseSponsorQuery } from "@/lib/sponsor";
+import { loadSponsor, loadSponsorTags, parseSponsorQuery } from "@/lib/sponsor";
 import { PeakTimeline } from "@/components/PeakTimeline";
 import { LocalTime } from "@/components/LocalTime";
 import { SponsorControls } from "./SponsorControls";
@@ -10,7 +11,7 @@ export const metadata = { title: "Sponsor report — Tapped In" };
 
 export default async function Sponsors({ searchParams }: PageProps<"/dashboard/sponsors">) {
   const q = parseSponsorQuery(await searchParams);
-  const { spaces, ids, report, seen, truncated } = await loadSponsor(q);
+  const [{ spaces, ids, report, seen, truncated }, dbTags] = await Promise.all([loadSponsor(q), loadSponsorTags()]);
   const byId = new Map(spaces.map((s) => [s.id, s]));
   const covered = ids.map((id) => byId.get(id)!).filter(Boolean);
   const listeners = covered.reduce((a, s) => a + (s.peak_listeners || 0), 0);
@@ -40,6 +41,7 @@ export default async function Sponsors({ searchParams }: PageProps<"/dashboard/s
           emoji={q.emoji}
           seen={seen}
           all={q.all}
+          dbTags={dbTags}
         />
       )}
 
@@ -146,9 +148,7 @@ export default async function Sponsors({ searchParams }: PageProps<"/dashboard/s
                       <tr key={u.user}>
                         <td className="muted">{i + 1}</td>
                         <td>
-                          <a className="hover:underline" href={`https://x.com/${u.user}`} target="_blank" rel="noreferrer">
-                            <span className="font-semibold">{u.name || u.user}</span> <span className="muted">@{u.user}</span>
-                          </a>
+                          <PersonLink user={u.user} name={u.name} />
                         </td>
                         <td className="font-bold">{fmtNum(u.n)}</td>
                         {covered.length > 1 && <td>{u.spaces}</td>}
