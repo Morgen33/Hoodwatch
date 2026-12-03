@@ -12,7 +12,7 @@ type Props = {
 };
 
 const FREE = [
-  "Track Spaces live with the extension",
+  "Live emoji counts in the extension, synced to your dashboard",
   `Your last ${FREE_SPACE_LIMIT} Spaces: leaderboards, emoji totals, timeline`,
   "Public share page for a Space",
 ];
@@ -22,6 +22,7 @@ const HOST = [
   "Recap pack: shareable images and draft posts",
   "Community, Compare, Regulars and supporter profiles",
   "Allowlists and CSV exports",
+  "In the extension: who reacted, the leaderboard, the giveaway picker and Post to Jumbotron",
 ];
 const PRO = [
   "Everything in Host",

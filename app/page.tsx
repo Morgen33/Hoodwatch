@@ -38,7 +38,7 @@ const FAQ: [string, React.ReactNode][] = [
   ],
   [
     "What happens if I cancel or my trial ends?",
-    `You drop to Free. Nothing gets deleted: you can still track Spaces live and see your last ${FREE_SPACE_LIMIT}, and everything else comes back the moment you pick a plan again.`,
+    `You drop to Free. Nothing gets deleted: the extension still shows live emoji counts and syncs to your dashboard, you can see your last ${FREE_SPACE_LIMIT} Spaces, and everything else comes back the moment you pick a plan again.`,
   ],
   [
     "How does holding HER ERA unlock Tapped In?",
