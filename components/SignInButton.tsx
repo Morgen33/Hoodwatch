@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { oauthRedirectTo } from "@/lib/auth-redirect";
 
 export function SignInButton({ next = "/dashboard", label = "Sign in with X" }: { next?: string; label?: string }) {
   const [busy, setBusy] = useState(false);
@@ -12,7 +13,7 @@ export function SignInButton({ next = "/dashboard", label = "Sign in with X" }: 
         setBusy(true);
         await createClient().auth.signInWithOAuth({
           provider: "x",
-          options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+          options: { redirectTo: oauthRedirectTo(next) },
         });
       }}
     >
