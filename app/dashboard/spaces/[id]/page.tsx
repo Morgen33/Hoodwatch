@@ -9,6 +9,7 @@ import type { Giveaway, Summary } from "@/lib/types";
 import { PeakTimeline } from "@/components/PeakTimeline";
 import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stats";
 import { GiveawayPanel } from "./GiveawayPanel";
+import { DownloadButton } from "./DownloadButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { CopyButton } from "@/components/CopyButton";
 import { EmbedCode } from "@/components/EmbedCode";
@@ -90,7 +91,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           {a?.host.handle && <div className="mt-1 text-sm"><HostLine a={a} /></div>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <a className="btn" href={`/api/export/space/${id}`}>Export CSV</a>
+          <DownloadButton id={id} />
           <Link className="btn" href={`/dashboard/spaces/${id}/recap`}>Recap pack</Link>
           <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
           <Link className="btn" href={`/dashboard/compare?ids=${id}`}>Compare</Link>

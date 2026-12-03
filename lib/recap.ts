@@ -34,7 +34,7 @@ export async function loadRecap(id: string, withTimeline = true): Promise<RecapD
   return { space, host: profile?.x_handle ?? null, s, buckets, bucketSecs, peaks: findPeaks(buckets, 3), minutes };
 }
 
-export const CARDS = ["top", "stats", "peak", "emojis"] as const;
+export const CARDS = ["top", "stats", "peak", "emojis", "share"] as const;
 export type Card = (typeof CARDS)[number];
 export const SIZES = { landscape: [1200, 675], square: [1080, 1080], classic: [1200, 900] } as const;
 export type Size = keyof typeof SIZES;

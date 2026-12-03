@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { getUser } from "@/lib/supabase/server";
 import { CARDS, SIZES, fmtDuration, loadRecap, zoneClock, type Card, type Size } from "@/lib/recap";
 
 const BG = "#0b0b0d";
@@ -23,7 +24,14 @@ export async function GET(req: Request, ctx: RouteContext<"/api/recap/[id]">) {
   if (!r) return new Response("Not found", { status: 404 });
   const [width, height] = SIZES[size];
   const square = size === "square";
-  const { space, s, host } = r;
+  const { space, s } = r;
+  let host = r.host;
+  if (card === "share") {
+    const { supabase } = await getUser();
+    const { data } = await supabase.rpc("space_analytics", { p_space: id });
+    const h = (data as { host?: { handle?: string | null } } | null)?.host?.handle;
+    if (h) host = h;
+  }
   const date = new Date(space.started_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: tz || "UTC" });
   const title = space.title || "Space recap";
   const titleSize = title.length > 60 ? 40 : title.length > 34 ? 46 : 54;
@@ -143,6 +151,53 @@ export async function GET(req: Request, ctx: RouteContext<"/api/recap/[id]">) {
       </div>
     ) : (
       <div style={{ display: "flex", marginTop: 30, fontSize: 30, color: MUTED }}>No reactions yet</div>
+    );
+  } else if (card === "share") {
+    const list = s.emojis.slice(0, 10);
+    const max = Math.max(1, list[0]?.n ?? 1);
+    const top = s.leaderboard.slice(0, 5);
+    const col = (label: string, child: React.ReactNode) => (
+      <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", fontSize: 18, color: ACCENT, fontWeight: 700, letterSpacing: 1, marginBottom: 10 }}>{label}</div>
+        {child}
+      </div>
+    );
+    body = (
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", marginTop: 10, fontSize: 22, color: MUTED, gap: 24 }}>
+          <span>{nf(s.total)} reactions</span>
+          <span>{nf(s.unique)} reactors</span>
+          {space.peak_listeners > 0 && <span>{nf(space.peak_listeners)} peak listeners</span>}
+        </div>
+        <div style={{ display: "flex", gap: 28, marginTop: 22, flexDirection: square ? "column" : "row" }}>
+          {col("EMOJI BREAKDOWN", (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {list.map((e) => (
+                <div key={e.emoji} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <span style={{ fontSize: 28, width: 36 }}>{e.emoji}</span>
+                  <div style={{ display: "flex", flex: 1, height: 16, background: PANEL, borderRadius: 8 }}>
+                    <div style={{ display: "flex", width: `${Math.max(3, (e.n / max) * 100)}%`, height: "100%", background: ACCENT, borderRadius: 8 }} />
+                  </div>
+                  <span style={{ fontSize: 22, fontWeight: 800, width: 64, justifyContent: "flex-end" }}>{nf(e.n)}</span>
+                </div>
+              ))}
+              {!list.length && <div style={{ display: "flex", fontSize: 22, color: MUTED }}>No reactions yet</div>}
+            </div>
+          ))}
+          {col("TOP 5 REACTORS", (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {top.map((u, i) => (
+                <div key={u.username} style={{ display: "flex", alignItems: "center", background: PANEL, border: `1px solid ${LINE}`, borderRadius: 12, padding: "8px 14px", fontSize: 22 }}>
+                  <span style={{ color: i < 3 ? ACCENT : MUTED, width: 36, fontWeight: 800 }}>#{i + 1}</span>
+                  <span style={{ fontWeight: 800 }}>@{u.username}</span>
+                  <span style={{ marginLeft: "auto", fontWeight: 800 }}>{nf(u.total)}</span>
+                </div>
+              ))}
+              {!top.length && <div style={{ display: "flex", fontSize: 22, color: MUTED }}>No reactions yet</div>}
+            </div>
+          ))}
+        </div>
+      </div>
     );
   } else {
     const list = s.emojis.slice(0, square ? 7 : 5);
