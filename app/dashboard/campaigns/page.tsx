@@ -69,7 +69,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
           <span className="label">Min reactions</span>
           <input name="min" type="number" min={1} defaultValue={1} className="input" />
         </label>
-        <label className="space-y-1">
+        <label className="space-y-1 sm:col-span-2">
           <span className="label">Chain</span>
           <select name="chain" className="input" defaultValue="any">
             <option value="any">Any chain (we detect it)</option>
@@ -79,7 +79,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
           </select>
           <span className="block text-xs muted">Any chain lets each person drop the wallet they actually use. Ethereum &amp; EVM covers Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract and the rest.</span>
         </label>
-        <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+        <div className="sm:col-span-2 flex justify-end">
           <button className="btn btn-primary">Create claim page</button>
         </div>
         {error && <p className="text-sm sm:col-span-4" style={{ color: "var(--hot)" }}>{error === "title" ? "Give it a name." : "Couldn't save — try again."}</p>}

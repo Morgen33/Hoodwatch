@@ -47,7 +47,7 @@ export function ClaimForm({
           </select>
         </label>
       ) : (
-        <p className="text-sm muted">This list takes {CHAINS[chain as ChainId]?.hint ?? chainLabel(chain)} addresses.</p>
+        <p className="text-sm muted">This list takes wallets from: {CHAINS[chain as ChainId]?.hint ?? chainLabel(chain)}.</p>
       )}
 
       <label className="space-y-1 block">
