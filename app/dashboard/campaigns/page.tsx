@@ -77,7 +77,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
               <option key={c} value={c}>{CHAINS[c].label} only</option>
             ))}
           </select>
-          <span className="block text-xs muted">Any chain lets each person drop the wallet they actually use. Ethereum &amp; EVM covers Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract and the rest.</span>
+          <span className="block text-xs muted">Any chain lets each person drop the wallet they actually use. Ethereum &amp; EVM covers Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract, Robinhood Chain and the rest. Or pick Robinhood Chain only.</span>
         </label>
         <div className="sm:col-span-2 flex justify-end">
           <button className="btn btn-primary">Create claim page</button>
