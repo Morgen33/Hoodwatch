@@ -3,11 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/decode-extension-zip.js",
     "dev": "next dev",
+    "prebuild": "node scripts/decode-extension-zip.js",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "zip-extension": "rm -f public/tappedin-extension.zip tappedin-extension-store.zip && zip -qr public/tappedin-extension.zip extension && (cd extension && zip -qr ../tappedin-extension-store.zip .)"
+    "decode-extension-zip": "node scripts/decode-extension-zip.js",
+    "zip-extension": "node scripts/guard-zip-extension.js"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

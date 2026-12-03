@@ -1,4 +1,5 @@
 import { cache } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUser } from "@/lib/supabase/server";
 import { LIVE_STATUSES, planAllows, type Feature, type Plan } from "./plans";
 
@@ -43,9 +44,11 @@ function compHandles() {
     .filter(Boolean);
 }
 
-/** What the signed-in host can use. Cached per request. */
-export const getEntitlement = cache(async (): Promise<Entitlement> => {
-  const { supabase, user } = await getUser();
+/**
+ * What one host can use right now. `db` is either the signed-in host's own client (RLS limits it to their rows)
+ * or the service-role client, which is how the extension's plan check looks a host up by their key.
+ */
+export async function loadEntitlement(db: SupabaseClient, userId: string | null): Promise<Entitlement> {
   const base: Entitlement = {
     plan: "free",
     billedPlan: "free",
@@ -61,17 +64,17 @@ export const getEntitlement = cache(async (): Promise<Entitlement> => {
     holderAccess: null,
     enforced: paywallEnforced(),
   };
-  if (!user) return base;
+  if (!userId) return base;
 
   const [{ data: sub, error }, { data: profile }, { data: acc }] = await Promise.all([
-    supabase
+    db
       .from("subscriptions")
       .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, comped, stripe_customer_id")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .maybeSingle(),
-    supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle(),
+    db.from("profiles").select("x_handle").eq("id", userId).maybeSingle(),
     // Missing table (migration not run yet) just comes back as an error and is ignored.
-    supabase.from("her_era_access").select("access_plan, held").eq("user_id", user.id).maybeSingle(),
+    db.from("her_era_access").select("access_plan, held").eq("user_id", userId).maybeSingle(),
   ]);
 
   // Billing table not installed yet (migration not run): don't gate anything.
@@ -102,6 +105,12 @@ export const getEntitlement = cache(async (): Promise<Entitlement> => {
     trialDaysLeft:
       !holderAccess && sub?.status === "trialing" && sub.trial_end ? Math.max(0, Math.ceil((+new Date(sub.trial_end) - Date.now()) / 86_400_000)) : null,
   };
+}
+
+/** What the signed-in host can use. Cached per request. */
+export const getEntitlement = cache(async (): Promise<Entitlement> => {
+  const { supabase, user } = await getUser();
+  return loadEntitlement(supabase, user?.id ?? null);
 });
 
 export async function can(feature: Feature) {

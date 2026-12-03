@@ -38,7 +38,7 @@ const FAQ: [string, React.ReactNode][] = [
   ],
   [
     "What happens if I cancel or my trial ends?",
-    `You drop to Free. Nothing gets deleted: you can still track Spaces live and see your last ${FREE_SPACE_LIMIT}, and everything else comes back the moment you pick a plan again.`,
+    `You drop to Free. Nothing gets deleted: the extension still shows live emoji counts and syncs to your dashboard, you can see your last ${FREE_SPACE_LIMIT} Spaces, and everything else comes back the moment you pick a plan again.`,
   ],
   [
     "How does holding HER ERA unlock Tapped In?",
@@ -181,7 +181,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <SignInButton next="/dashboard/extension" label="Sign in and install" />
             )}
             <a className="btn w-full" href="/tappedin-extension.zip" download>Download the extension (.zip)</a>
-            <p className="text-xs muted">Chrome on a computer. The dashboard walks you through loading it and gives you your key.</p>
+            <p className="text-xs muted">v1.9.7, Chrome on a computer. The dashboard walks you through loading it and gives you your key.</p>
           </div>
         </div>
       </section>

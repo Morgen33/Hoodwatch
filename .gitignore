@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Built from extension-dist/ during prebuild. Do not commit the binary.
+/public/tappedin-extension.zip
