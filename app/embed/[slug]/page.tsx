@@ -1,4 +1,4 @@
-import { getPublicSpace } from "@/lib/public-space";
+import { embedAllowed, getPublicSpace } from "@/lib/public-space";
 import { AutoRefresh } from "@/components/AutoRefresh";
 
 export const metadata = { title: "Leaderboard · Tapped In", robots: { index: false } };
@@ -12,7 +12,8 @@ export default async function Embed({ params, searchParams }: PageProps<"/embed/
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const n = Math.min(25, Math.max(3, parseInt(one(sp.n), 10) || 10));
   const light = one(sp.theme) === "light";
-  const s = await getPublicSpace(slug);
+  const [found, allowed] = await Promise.all([getPublicSpace(slug), embedAllowed(slug)]);
+  const s = allowed ? found : null;
   const href = `/s/${slug}`;
 
   return (
@@ -20,7 +21,7 @@ export default async function Embed({ params, searchParams }: PageProps<"/embed/
       {s?.live && <AutoRefresh seconds={15} />}
       <div className="p-3 space-y-2.5">
         {!s ? (
-          <p className="text-sm muted p-2">This leaderboard isn&apos;t public.</p>
+          <p className="text-sm muted p-2">{found && !allowed ? <>This embed is part of Tapped In Pro. <a className="link" href={href} target="_blank" rel="noreferrer">See the leaderboard ↗</a></> : "This leaderboard isn\u2019t public."}</p>
         ) : (
           <>
             <div className="flex items-center gap-2">
