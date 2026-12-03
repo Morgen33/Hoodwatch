@@ -7,7 +7,7 @@ import { FOUNDING_LIMIT, FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS } from "@/lib/billi
 import { Wordmark } from "@/components/Wordmark";
 import { MintSection } from "@/components/herera/MintSection";
 import { mintedCount } from "@/lib/herera/chain";
-import { HER_ERA, HOLDER_HOST_PRICE, MINT_ACCESS, NW3WD } from "@/lib/herera/config";
+import { HER_ERA, HOLD_ACCESS, NW3WD } from "@/lib/herera/config";
 
 // The 10 reactions X Spaces actually offers. Nothing else exists in a Space, so nothing else appears here.
 const REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"];
@@ -46,12 +46,12 @@ const FAQ: [string, React.ReactNode][] = [
     `The first ${FOUNDING_LIMIT} hosts to subscribe get Host for $${PRICE.founding}/month instead of $${PRICE.host}, for as long as they stay subscribed. It's our thank-you for showing up early. If you cancel, the spot is gone, and once all ${FOUNDING_LIMIT} are claimed it's closed for good.`,
   ],
   [
-    "How does minting HER ERA unlock Tapped In?",
-    <>Mint on the <a className="link" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">HER ERA site</a>, then link the same wallet in Plan &amp; billing by signing a free message. Each paid mint from that wallet unlocks free time once: {MINT_ACCESS.host.mints} mint for {MINT_ACCESS.host.days} days of Host, {MINT_ACCESS.pro.mints} for {MINT_ACCESS.pro.days} days of Pro. After that, you&apos;re still a holder, so Host is ${HOLDER_HOST_PRICE}/month.</>,
+    "How does holding HER ERA unlock Tapped In?",
+    <>Mint or buy a <a className="link" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">HER ERA</a>, then link that wallet in Plan &amp; billing by signing a free message. Hold {HOLD_ACCESS.host} and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as they stay in your wallet. If you sell or move them, the access goes with them. Each token can only unlock one account at a time.</>,
   ],
   [
     "I bought a HER ERA on the market. Does it count?",
-    `Yes, for the holder price: any HER ERA in a linked wallet gets you Host at $${HOLDER_HOST_PRICE}/month, checked daily. The free time is for new mints only, because that's what supports the artist and National Web3 Women's Day.`,
+    "Yes. Minted or bought, it's the same: if it's in the wallet you linked, it counts. We check daily, and again whenever you open Plan & billing.",
   ],
   [
     "Is Tapped In only for National Web3 Women's Day?",
@@ -88,7 +88,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <nav className="hidden md:flex gap-6 text-[11px] tracking-[.2em] uppercase" style={{ color: "color-mix(in srgb, var(--text) 75%, transparent)" }}>
             <a href="#what" className="hover:text-white">What it does</a>
             <a href="#pricing" className="hover:text-white">Pricing</a>
-            <a href="#mint" className="hover:text-white">Mint</a>
+            <a href="#mint" className="hover:text-white">Hold</a>
             <a href="#faq" className="hover:text-white">FAQ</a>
           </nav>
           <div className="ml-auto">
@@ -121,7 +121,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             {sp.error && <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>Sign in didn&apos;t go through. Try again?</p>}
             {sp.signin && !signedIn && <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>Sign in with X first, then pick your plan.</p>}
             <p className="mt-6 text-sm muted">
-              Free to start. Pay by card, or <a className="link" href="#mint">mint a HER ERA</a> and get Tapped In on us.
+              Free to start. Pay by card, or <a className="link" href="#mint">hold a HER ERA</a> and Host is on us.
             </p>
           </div>
 
@@ -193,10 +193,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       <section id="pricing" className="paper scroll-mt-6">
         <div className="mx-auto max-w-6xl px-5 py-20">
           <div className="eyebrow">Pricing</div>
-          <h2 className="mt-3 font-display text-4xl sm:text-5xl tracking-tight">Two ways in: <em className="italic" style={{ color: "var(--accent)" }}>pay, or mint.</em></h2>
+          <h2 className="mt-3 font-display text-4xl sm:text-5xl tracking-tight">Two ways in: <em className="italic" style={{ color: "var(--accent)" }}>pay, or hold HER ERA.</em></h2>
           <p className="mt-3 muted max-w-2xl">
             Start free. Host comes with {TRIAL_DAYS.host} free days, Pro with {TRIAL_DAYS.pro}, and you can cancel in two clicks.
-            Or skip the card: a HER ERA mint unlocks free time, and holders get Host for ${HOLDER_HOST_PRICE}/month.
+            Or skip the card: hold {HOLD_ACCESS.host} HER ERA and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as you hold them.
           </p>
           <div className="mt-10">
             <PricingCards signedIn={signedIn} foundingLeft={foundingLeft} />
