@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { embedAllowed, getPublicSpace } from "@/lib/public-space";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { Wordmark } from "@/components/Wordmark";
 
 export const metadata = { title: "Leaderboard · Tapped In", robots: { index: false } };
 
@@ -28,7 +29,7 @@ export default async function Embed({ params, searchParams }: PageProps<"/embed/
         ) : (
           <>
             <div className="flex items-center gap-2">
-              <a href={href} target="_blank" rel="noreferrer" className="text-sm font-black shrink-0">tapped<span style={{ color: "var(--accent)" }}>in</span></a>
+              <a href={href} target="_blank" rel="noreferrer" className="shrink-0"><Wordmark className="text-base" /></a>
               {s.live ? <span className="pill pill-live">● live</span> : <span className="pill">final</span>}
               <span className="ml-auto text-xs muted tabular-nums shrink-0">{nf.format(s.total)} reactions · {nf.format(s.unique)} people</span>
             </div>

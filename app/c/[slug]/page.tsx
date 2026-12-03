@@ -1,6 +1,7 @@
 import { getUser } from "@/lib/supabase/server";
 import { SignInButton } from "@/components/SignInButton";
 import { ClaimForm } from "./ClaimForm";
+import { Wordmark } from "@/components/Wordmark";
 
 type Status = {
   found: boolean; title?: string; host?: string; open?: boolean; chain?: "solana" | "ethereum" | "any";
@@ -25,7 +26,7 @@ export default async function ClaimPage({ params }: PageProps<"/c/[slug]">) {
   return (
     <main className="flex-1 flex items-center justify-center px-5 py-16">
       <div className="card w-full max-w-md space-y-5">
-        <div className="text-sm font-black">tapped<span style={{ color: "var(--accent)" }}>in</span></div>
+        <div><Wordmark className="text-base" /></div>
 
         {!s?.found ? (
           <p className="muted">This claim page doesn&apos;t exist.</p>

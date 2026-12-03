@@ -2,6 +2,7 @@ import { SignInButton } from "@/components/SignInButton";
 import { FOUNDING_LIMIT, FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, type Plan } from "@/lib/billing/plans";
 import { FoundingCounter } from "./FoundingCounter";
 import { PlanButton } from "./PlanButton";
+import { HOLD_ACCESS } from "@/lib/herera/config";
 
 type Props = {
   signedIn: boolean;
@@ -34,7 +35,7 @@ function List({ items }: { items: string[] }) {
     <ul className="mt-4 space-y-2 text-sm">
       {items.map((i) => (
         <li key={i} className="flex gap-2">
-          <span style={{ color: "var(--accent)" }} aria-hidden>✓</span>
+          <span style={{ color: "var(--accent)" }} aria-hidden>✦</span>
           <span>{i}</span>
         </li>
       ))}
@@ -55,7 +56,7 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
     <div className="grid gap-4 lg:grid-cols-3 items-stretch">
       <div className="card flex flex-col">
         <div className="label">Free</div>
-        <div className="mt-2 text-4xl font-black">$0</div>
+        <div className="mt-2 font-display text-5xl">$0</div>
         <p className="text-sm muted mt-1">Kick the tires. Also where you land if a trial ends without a plan.</p>
         <List items={FREE} />
         <div className="mt-auto pt-6">
@@ -73,7 +74,7 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
           {current === "host" && <span className="pill pill-live">your plan</span>}
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-4xl font-black">${PRICE.host}</span>
+          <span className="font-display text-5xl">${PRICE.host}</span>
           <span className="muted">/month</span>
         </div>
         <p className="text-sm muted mt-1">For anyone running Spaces regularly and giving stuff away.</p>
@@ -89,6 +90,10 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
             <FoundingCounter initial={foundingLeft} total={FOUNDING_LIMIT} />. First {FOUNDING_LIMIT} hosts only.
           </div>
         </div>
+        <p className="mt-3 text-xs muted">
+          Or hold {HOLD_ACCESS.host} HER ERA and Host is free, for as long as you hold it.{" "}
+          <a className="link" href="#mint">How holding works</a>
+        </p>
         <div className="mt-auto pt-5 space-y-2">
           {foundingOpen && cta("founding", `Claim a founding spot · $${PRICE.founding}/mo`, true)}
           {cta("host", foundingOpen ? `Or Host at $${PRICE.host}/mo` : `Start ${TRIAL_DAYS.host}-day free trial`, !foundingOpen)}
@@ -101,11 +106,14 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
           {current === "pro" && <span className="pill pill-live">your plan</span>}
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-4xl font-black">${PRICE.pro}</span>
+          <span className="font-display text-5xl">${PRICE.pro}</span>
           <span className="muted">/month</span>
         </div>
         <p className="text-sm muted mt-1">For hosts with sponsors who want receipts. One deal covers the year.</p>
         <List items={PRO} />
+        <p className="mt-3 text-xs muted">
+          Or hold {HOLD_ACCESS.pro} HER ERA and Pro is free, for as long as you hold them. <a className="link" href="#mint">How holding works</a>
+        </p>
         <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS.pro}-day free trial`)}</div>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { lockedFor } from "@/components/billing/Gate";
 export const metadata = { title: "Community — Tapped In" };
 
 const NEW = "#5f86e6";
-const BACK = "#c6ff3d";
+const BACK = "#f2a39a";
 
 export default async function Community() {
   const locked = await lockedFor("community");

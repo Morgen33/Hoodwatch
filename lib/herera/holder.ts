@@ -1,0 +1,61 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { claimableHeldBy, heldBy } from "./chain";
+import { isTeamWallet, planForHeld } from "./config";
+
+export class HerEraError extends Error {}
+
+function admin() {
+  const a = createAdminClient();
+  if (!a) throw new HerEraError("HER ERA verification isn't switched on yet. Check back soon.");
+  return a;
+}
+
+/**
+ * Re-reads the host's linked wallet, claims any unclaimed tokens they hold, releases tokens they've sold,
+ * and sets free Host (1) or Pro (3+) for as long as they keep them. Called from billing visits, linking, and the daily cron.
+ */
+export async function refreshHolder(userId: string) {
+  const db = admin();
+  const { data: wallets } = await db.from("her_era_wallets").select("address").eq("user_id", userId);
+
+  const held: { tokenId: number; address: string }[] = [];
+  for (const w of wallets ?? []) {
+    if (isTeamWallet(w.address)) {
+      await db.from("her_era_wallets").update({ held: 0, last_checked_at: new Date().toISOString() }).eq("address", w.address);
+      continue;
+    }
+    const tokens = await claimableHeldBy(w.address);
+    const n = await heldBy(w.address).catch(() => tokens.length);
+    await db.from("her_era_wallets").update({ held: n, last_checked_at: new Date().toISOString() }).eq("address", w.address);
+    held.push(...tokens);
+  }
+
+  const mine = new Set(held.map((t) => t.tokenId));
+
+  // Release anything this account claimed but no longer holds, so the new owner can claim it.
+  const { data: existing } = await db.from("her_era_claims").select("token_id").eq("user_id", userId);
+  const stale = (existing ?? []).map((c) => c.token_id as number).filter((id) => !mine.has(id));
+  if (stale.length) await db.from("her_era_claims").delete().eq("user_id", userId).in("token_id", stale);
+
+  // Tokens this wallet holds that are still claimed by someone else: those people sold, so free them and take them.
+  if (held.length) {
+    const { data: others } = await db.from("her_era_claims").select("token_id, user_id").in("token_id", held.map((t) => t.tokenId));
+    const steal = (others ?? []).filter((c) => c.user_id !== userId).map((c) => c.token_id as number);
+    if (steal.length) await db.from("her_era_claims").delete().in("token_id", steal);
+    const { error } = await db.from("her_era_claims").upsert(
+      held.map((t) => ({ token_id: t.tokenId, user_id: userId, address: t.address })),
+      { onConflict: "token_id" },
+    );
+    if (error) throw new HerEraError("Couldn't reserve one of those tokens. Refresh and try again.");
+  }
+
+  const { data: claims } = await db.from("her_era_claims").select("token_id").eq("user_id", userId);
+  const counted = (claims ?? []).filter((c) => mine.has(c.token_id as number)).length;
+  const plan = planForHeld(counted);
+  const now = new Date().toISOString();
+  await db.from("her_era_access").upsert(
+    { user_id: userId, access_plan: plan, held: counted, holder_checked_at: now, updated_at: now },
+    { onConflict: "user_id" },
+  );
+  return { held: counted, plan };
+}

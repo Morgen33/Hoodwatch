@@ -13,6 +13,7 @@ import { PublicLeaderboard } from "./PublicLeaderboard";
 import { InsightGrid, OnStage, HostLine, type Analytics } from "@/components/SpaceInsights";
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
+import { Wordmark } from "@/components/Wordmark";
 
 export async function generateMetadata({ params }: PageProps<"/s/[slug]">) {
   const { slug } = await params;
@@ -49,7 +50,7 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
       {s.live && <AutoRefresh seconds={30} />}
       <div className="mx-auto max-w-3xl px-4 sm:px-5 py-10 space-y-6">
         <header className="space-y-3">
-          <Link href="/" className="text-sm font-black">tapped<span style={{ color: "var(--accent)" }}>in</span></Link>
+          <Link href="/"><Wordmark className="text-base" /></Link>
           <div className="flex items-center gap-2">
             {s.live
               ? <span className="pill pill-live">● live now</span>

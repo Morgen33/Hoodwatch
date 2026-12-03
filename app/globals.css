@@ -1,15 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #0b0b0d;
-  --panel: #141418;
-  --panel-2: #1b1b21;
-  --line: #26262e;
-  --text: #ededf0;
-  --muted: #8b8b96;
-  --accent: #c6ff3d;      /* streetlight lime */
-  --accent-ink: #0b0b0d;
-  --hot: #ff4d6d;
+  /* National Web3 Women's Day / HER ERA: oxblood night, rose, cream. */
+  --bg: #160509;          /* oxblood */
+  --panel: #210a10;
+  --panel-2: #2c0f17;
+  --line: #43202a;
+  --text: #f8f2ef;        /* cream */
+  --muted: #c3a9a6;
+  --accent: #f2a39a;      /* rose */
+  --accent-ink: #1a0408;
+  --crimson: #c81018;     /* NW3WD red */
+  --wine: #a3213a;        /* HER ERA burgundy */
+  --hot: #ff6b7a;
 }
 
 @theme inline {
@@ -21,7 +24,10 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-hot: var(--hot);
-  --font-sans: var(--font-geist-sans);
+  --color-crimson: var(--crimson);
+  --color-wine: var(--wine);
+  --font-sans: var(--font-manrope);
+  --font-display: var(--font-fraunces);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -35,14 +41,45 @@ html { color-scheme: dark; }
   --line: #e0e0e7;
   --text: #121216;
   --muted: #62626e;
-  --accent: #5d8f0a;
+  --accent: #a3213a;
   --accent-ink: #ffffff;
   color-scheme: light;
 }
-body { background: var(--bg); color: var(--text); font-family: var(--font-sans), system-ui, sans-serif; }
 
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
-.btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; transition: opacity .15s, transform .05s; white-space: nowrap; }
+/* Cream "paper" sections (HER ERA mint site look). Same classes, light values. */
+.paper {
+  --bg: #fbf7f1;
+  --panel: #fffdf9;
+  --panel-2: #f3e9e1;
+  --line: #e7d7cd;
+  --text: #17111a;
+  --muted: #6f6371;
+  --accent: #a3213a;
+  --accent-ink: #fbf7f1;
+  background: var(--bg);
+  color: var(--text);
+  color-scheme: light;
+}
+body { background: var(--bg); color: var(--text); font-family: var(--font-manrope), system-ui, sans-serif; }
+
+.font-display { font-family: var(--font-fraunces), Georgia, serif; font-optical-sizing: auto; }
+.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); }
+.hero-wash {
+  background:
+    radial-gradient(80% 60% at 70% 0%, rgba(248, 90, 42, .22) 0%, transparent 60%),
+    radial-gradient(90% 70% at 20% 10%, rgba(156, 12, 26, .55) 0%, transparent 65%),
+    linear-gradient(180deg, #4a0c10 0%, #2a080d 55%, var(--bg) 100%);
+}
+.grain { position: relative; isolation: isolate; }
+.grain::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.btn-crimson { background: var(--crimson); color: #f8f2ef; border-color: var(--crimson); }
+.btn-outline { background: transparent; border-color: color-mix(in srgb, var(--text) 35%, transparent); }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; transition: opacity .15s, transform .05s; white-space: nowrap; }
 .btn:hover { opacity: .9; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -50,7 +87,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans),
 .btn-ghost { background: transparent; }
 .input { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: 14px; width: 100%; }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .16em; }
 .muted { color: var(--muted); }
 .stat { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -71,7 +108,7 @@ a.link:hover { text-decoration: underline; }
 
 /* Sponsor and recap reports print cleanly to PDF. */
 @media print {
-  :root { --text: #111; --muted: #555; --panel: #fff; --panel-2: #f2f2f4; --line: #ddd; --accent: #5a8a00; }
+  :root { --text: #111; --muted: #555; --panel: #fff; --panel-2: #f2f2f4; --line: #ddd; --accent: #a3213a; }
   .no-print { display: none !important; }
   html, body { background: #fff !important; color: #111 !important; }
   .card { background: #fff !important; border-color: #ddd !important; break-inside: avoid; }

@@ -4,6 +4,7 @@ import { SignOutButton } from "@/components/SignInButton";
 import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
 import { PLAN_NAME, planAllows, type Feature } from "@/lib/billing/plans";
+import { Wordmark } from "@/components/Wordmark";
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const { supabase, user } = await getUser();
@@ -25,7 +26,9 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
   const trialDays = ent.trialDaysLeft;
   const planLabel = ent.comped
     ? "Pro"
-    : trialDays != null
+    : ent.holderAccess && (ent.paidPlan === "free" || (ent.holderAccess.plan === "pro" && ent.paidPlan !== "pro"))
+      ? `${PLAN_NAME[ent.holderAccess.plan]} · HER ERA`
+      : trialDays != null
       ? `${PLAN_NAME[ent.billedPlan]} trial · ${trialDays}d left`
       : ent.billedPlan === "free"
         ? "Free · upgrade"
@@ -33,14 +36,15 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="border-b no-print" style={{ borderColor: "var(--line)" }}>
+      <div className="text-center text-[10px] tracking-[.22em] uppercase py-1.5 no-print" style={{ background: "#0e0306", color: "var(--muted)" }}>
+        Presented by National Web3 Women&apos;s Day · HER ERA
+      </div>
+      <header className="border-b no-print" style={{ borderColor: "var(--line)", background: "linear-gradient(180deg, #2a080d 0%, var(--bg) 100%)" }}>
         <div className="mx-auto max-w-6xl px-5 h-14 flex items-center gap-6">
-          <Link href="/dashboard" className="font-black tracking-tight text-lg">
-            tapped<span style={{ color: "var(--accent)" }}>in</span>
-          </Link>
+          <Link href="/dashboard" className="shrink-0"><Wordmark className="text-xl" /></Link>
           <nav className="flex gap-1 overflow-x-auto">
             {nav.map(([href, label, feature]) => (
-              <Link key={href} href={href} className="px-3 py-1.5 rounded-lg text-sm muted hover:text-white hover:bg-white/5 whitespace-nowrap">
+              <Link key={href} href={href} className="px-3 py-1.5 rounded-full text-sm muted hover:text-white hover:bg-white/5 whitespace-nowrap">
                 {label}
                 {feature && !planAllows(ent.plan, feature) && <span className="ml-1 text-xs" aria-label="locked">🔒</span>}
               </Link>

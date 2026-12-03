@@ -13,8 +13,8 @@ export type TPeak = { t: number; n: number; lift: number | null; rank: number };
 type Pt = { t: number; n: number };
 
 // Same palette as the original timeline, validated on the dark surface.
-const REACTIONS = "#6f9a1c";
-const ACTIVE = "#c6ff3d";
+const REACTIONS = "#a3213a";
+const ACTIVE = "#f2a39a";
 const LISTENERS = "#5f86e6";
 const H = 140;
 const PAD = { l: 36, r: 12, t: 22, b: 22 };

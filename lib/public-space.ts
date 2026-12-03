@@ -69,7 +69,9 @@ export const embedAllowed = cache(async (slug: string): Promise<boolean> => {
   if (!paywallEnforced()) return true;
   if (!/^[a-f0-9]{6,32}$/.test(slug)) return false;
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
-  const { data, error } = await sb.rpc("tappedin_public_space_plan", { p_slug: slug });
+  // v2 also counts free Pro unlocked by minting HER ERA; fall back to the original if it isn't installed yet.
+  let { data, error } = await sb.rpc("tappedin_public_space_plan_v2", { p_slug: slug });
+  if (error) ({ data, error } = await sb.rpc("tappedin_public_space_plan", { p_slug: slug }));
   if (error) return true;
   return data === "pro";
 });
