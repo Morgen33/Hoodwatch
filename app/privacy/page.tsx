@@ -18,6 +18,11 @@ export default function Privacy() {
           Only while you are in an X Space on x.com: emoji reactions sent in that Space (the emoji, the reacting account&apos;s
           public handle, display name and X user ID, and the time), the Space ID and title, and listener counts.
         </li>
+        <li>
+          Who was in that Space as X shows it on the page: the host, co-hosts, speakers and the listeners X lists (public handle,
+          display name, profile picture, X user ID, role and when they joined). X only lists a sample of listeners, so this is never
+          a complete audience list. The extension makes no extra requests to get it.
+        </li>
         <li>This is information already shown to everyone in the Space. The extension reads it; it never posts, reacts, or sends anything into the Space.</li>
         <li>It does not read your DMs, timeline, passwords, cookies, browsing history, or any site other than x.com / twitter.com.</li>
         <li>Your Tapped In key is stored locally in the extension and used only to send this data to your own Tapped In account.</li>
