@@ -10,6 +10,8 @@ import { PeakTimeline } from "@/components/PeakTimeline";
 import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stats";
 import { GiveawayPanel } from "./GiveawayPanel";
 import { DownloadButton } from "./DownloadButton";
+import { PostToJumbotron } from "./PostToJumbotron";
+import { SITE, buildPost } from "@/lib/jumbotron";
 import { WhoWasThere } from "@/components/WhoWasThere";
 import { loadParticipants } from "@/lib/participants";
 import { AutoRefresh } from "@/components/AutoRefresh";
@@ -73,6 +75,15 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
   const shareUrl = `${origin}/s/${space.share_slug}`;
+  // Private Spaces get the plain site link in the post; only a shared Space links to its leaderboard.
+  const postText = buildPost({
+    title: space.title,
+    total: s?.total ?? 0,
+    emojis: s?.emojis ?? [],
+    reactors: s?.leaderboard ?? [],
+    winner: (giveaways ?? []).find((g) => g.winner_username)?.winner_username ?? null,
+    shareUrl: space.share_public && space.share_slug ? `${SITE}/s/${space.share_slug}` : null,
+  });
 
   async function toggleShare() {
     "use server";
@@ -122,6 +133,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           ) : (
             <Link className="btn" href="/dashboard/billing" title="Download is on the Host plan">Download 🔒</Link>
           )}
+          <PostToJumbotron id={id} text={postText} canCard={planAllows(ent.plan, "recap")} />
           <Link className="btn" href={`/dashboard/spaces/${id}/recap`}>Recap pack</Link>
           <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
           <Link className="btn" href={`/dashboard/compare?ids=${id}`}>Compare</Link>
