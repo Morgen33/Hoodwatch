@@ -142,7 +142,7 @@ export default async function Supporter({ params }: PageProps<"/dashboard/suppor
                   <div className="label mb-1.5">When they react</div>
                   <div className="flex h-3 rounded-full overflow-hidden">
                     {phase.map((v, i) => (
-                      <div key={i} style={{ width: `${(v / phaseTotal) * 100}%`, background: ["#5f86e6", "#c6ff3d", "#6f9a1c"][i] }} />
+                      <div key={i} style={{ width: `${(v / phaseTotal) * 100}%`, background: ["#5f86e6", "#f2a39a", "#a3213a"][i] }} />
                     ))}
                   </div>
                   <div className="mt-1.5 flex justify-between text-xs muted">

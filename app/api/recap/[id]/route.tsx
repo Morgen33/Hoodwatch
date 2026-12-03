@@ -3,13 +3,13 @@ import { getUser } from "@/lib/supabase/server";
 import { CARDS, SIZES, fmtDuration, loadRecap, zoneClock, type Card, type Size } from "@/lib/recap";
 import { apiLocked } from "@/lib/billing/api";
 
-const BG = "#0b0b0d";
-const PANEL = "#141418";
-const LINE = "#26262e";
-const TEXT = "#ededf0";
-const MUTED = "#8b8b96";
-const ACCENT = "#c6ff3d";
-const BAR = "#6f9a1c";
+const BG = "#160509";
+const PANEL = "#210a10";
+const LINE = "#43202a";
+const TEXT = "#f8f2ef";
+const MUTED = "#c3a9a6";
+const ACCENT = "#f2a39a";
+const BAR = "#a3213a";
 const nf = (n: number) => n.toLocaleString("en-US");
 
 // Shareable recap cards for a Space (top reactors, stats, peak moment, emoji mix). Only the host can generate them.
@@ -42,7 +42,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/recap/[id]">) {
   const header = (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
       <div style={{ display: "flex", fontSize: 30, fontWeight: 900 }}>
-        tapped<span style={{ color: ACCENT }}>in</span>
+        Tapped <span style={{ color: ACCENT, fontStyle: "italic", marginLeft: 8 }}>In</span>
       </div>
       <div style={{ display: "flex", fontSize: 22, color: MUTED }}>{date}</div>
     </div>

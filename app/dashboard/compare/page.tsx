@@ -12,7 +12,7 @@ import { lockedFor } from "@/components/billing/Gate";
 export const metadata = { title: "Compare Spaces — Tapped In" };
 
 // Distinct, CVD-friendly hues for the emoji mix (on the dark surface).
-const MIX = ["#c6ff3d", "#5f86e6", "#ff9f43", "#e45bd0", "#3ec7b4", "#f4d03f", "#a78bfa", "#ff6b6b"];
+const MIX = ["#f2a39a", "#5f86e6", "#ff9f43", "#e45bd0", "#3ec7b4", "#f4d03f", "#a78bfa", "#ff6b6b"];
 
 type Sp = SpaceLite & { ended_at: string | null; peak_listeners: number; total_reactions: number };
 
