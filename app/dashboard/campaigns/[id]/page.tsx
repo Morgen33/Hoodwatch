@@ -7,8 +7,11 @@ import { getUser } from "@/lib/supabase/server";
 import { fmtNum } from "@/lib/format";
 import { LocalTime } from "@/components/LocalTime";
 import { CopyButton } from "@/components/CopyButton";
+import { lockedFor } from "@/components/billing/Gate";
 
 export default async function CampaignPage({ params }: PageProps<"/dashboard/campaigns/[id]">) {
+  const locked = await lockedFor("allowlists");
+  if (locked) return locked;
   const { id } = await params;
   const { supabase } = await getUser();
   const { data: c } = await supabase.from("claim_campaigns").select("*, spaces(title, space_id)").eq("id", id).maybeSingle();

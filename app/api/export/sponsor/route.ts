@@ -3,11 +3,14 @@ import { getUser } from "@/lib/supabase/server";
 import { baseEmoji } from "@/lib/emoji";
 import { loadSponsor, parseSponsorQuery } from "@/lib/sponsor";
 import { userKey } from "@/lib/stats";
+import { apiLocked } from "@/lib/billing/api";
 
 // Sponsor report as CSV: one row per supporter (default) or every matching reaction (format=log).
 export async function GET(req: Request) {
   const { user } = await getUser();
   if (!user) return new Response("Sign in first", { status: 401 });
+  const locked = await apiLocked("sponsors");
+  if (locked) return locked;
   const url = new URL(req.url);
   const q = parseSponsorQuery(Object.fromEntries(url.searchParams));
   if (!q.emoji) return new Response("Pick an emoji", { status: 400 });
