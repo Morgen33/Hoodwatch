@@ -65,6 +65,7 @@ const FAQ: [string, React.ReactNode][] = [
 export default async function Home({ searchParams }: PageProps<"/">) {
   const [{ user }, sp, minted] = await Promise.all([getUser(), searchParams, mintedCount()]);
   const signedIn = !!user;
+  const promo = typeof sp.promo === "string" ? sp.promo : undefined;
 
   return (
     <main className="flex-1">
@@ -194,7 +195,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             Or skip the card: hold {HOLD_ACCESS.host} HER ERA and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as you hold them.
           </p>
           <div className="mt-10">
-            <PricingCards signedIn={signedIn} />
+            <PricingCards signedIn={signedIn} promo={promo} />
           </div>
         </div>
       </section>

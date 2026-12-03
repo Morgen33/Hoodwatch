@@ -14,9 +14,11 @@ export const metadata = { title: "Plan & billing — Tapped In" };
 
 const NOTES: Record<string, string> = {
   success: "You're in. Your trial has started, and nothing is charged until it ends.",
+  free: "You're in. This one is on the house, so nothing is charged.",
   canceled: "No problem, nothing was charged. Your plan didn't change.",
   already: "You already have a plan. Use Manage subscription to switch plans or cancel.",
   not_configured: "Payments aren't switched on yet. Check back soon.",
+  bad_code: "That code didn't work. Check it and try again, or continue without one.",
   error: "Stripe didn't take that. Nothing was charged. Try again in a minute.",
 };
 
@@ -24,9 +26,10 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
   const sp = await searchParams;
   const checkout = typeof sp.checkout === "string" ? sp.checkout : null;
   const sessionId = typeof sp.session_id === "string" ? sp.session_id : null;
+  const promo = typeof sp.promo === "string" ? sp.promo : undefined;
 
   // Coming back from Checkout: copy the new subscription over right away instead of waiting for the webhook.
-  if (checkout === "success" && sessionId) {
+  if ((checkout === "success" || checkout === "free") && sessionId) {
     const stripe = getStripe();
     const { user } = await getUser();
     if (stripe && user) {
@@ -99,7 +102,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       {user && <HerEraPanel userId={user.id} holderAccess={e.holderAccess} />}
 
       {!LIVE.includes(e.status ?? "") && !e.comped && (
-        <PricingCards signedIn current={e.paidPlan} />
+        <PricingCards signedIn current={e.paidPlan} promo={promo} />
       )}
     </div>
   );

@@ -44,3 +44,25 @@ export function planFromPrice(price: Stripe.Price | null | undefined): PaidPlan 
   if (price.id === process.env.STRIPE_PRICE_HOST) return "host";
   return null;
 }
+
+export function isFreeForeverCoupon(coupon: Stripe.Coupon) {
+  return coupon.valid && coupon.duration === "forever" && (coupon.percent_off ?? 0) >= 100;
+}
+
+/** Resolve a customer-facing promotion code and its coupon. */
+export async function findActivePromotionCode(stripe: Stripe, code: string) {
+  const { data } = await stripe.promotionCodes.list({
+    code,
+    active: true,
+    limit: 1,
+    expand: ["data.promotion.coupon"],
+  });
+  const promo = data[0];
+  if (!promo) return null;
+  if (promo.expires_at && promo.expires_at * 1000 < Date.now()) return null;
+  if (promo.max_redemptions != null && promo.times_redeemed >= promo.max_redemptions) return null;
+  const raw = promo.promotion?.coupon;
+  const coupon = !raw ? null : typeof raw === "string" ? await stripe.coupons.retrieve(raw) : raw;
+  if (!coupon?.valid) return null;
+  return { promo, coupon };
+}

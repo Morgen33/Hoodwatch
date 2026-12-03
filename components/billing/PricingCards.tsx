@@ -7,6 +7,8 @@ type Props = {
   signedIn: boolean;
   /** The host's current paid plan, if any, to mark the card. */
   current?: Plan;
+  /** Prefills the promo field, e.g. from ?promo=TAPPEDINFREE. */
+  promo?: string;
 };
 
 const FREE = [
@@ -41,10 +43,10 @@ function List({ items }: { items: string[] }) {
   );
 }
 
-export function PricingCards({ signedIn, current }: Props) {
+export function PricingCards({ signedIn, current, promo }: Props) {
   const cta = (plan: "host" | "pro", label: string, primary?: boolean) =>
     signedIn ? (
-      <PlanButton plan={plan} primary={primary}>{label}</PlanButton>
+      <PlanButton plan={plan} primary={primary} defaultPromo={promo}>{label}</PlanButton>
     ) : (
       <SignInButton next="/dashboard/billing" label={label} />
     );
