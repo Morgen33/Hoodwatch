@@ -3,6 +3,7 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FOUNDING_COUPON, foundingSpotsLeft, getStripe, priceIdFor } from "@/lib/billing/stripe";
 import { LIVE_STATUSES, TRIAL_DAYS, type PaidPlan } from "@/lib/billing/plans";
+import { HOLDER_COUPON, refreshHolder } from "@/lib/herera/holder";
 
 // Starts Stripe Checkout for Host, Pro or the founding Host price. Form POST from the pricing cards / billing page.
 export async function POST(req: Request) {
@@ -11,6 +12,7 @@ export async function POST(req: Request) {
   const form = await req.formData().catch(() => null);
   const choice = String(form?.get("plan") ?? "host");
   const founding = choice === "founding";
+  const holderPrice = choice === "holder";
   const plan: PaidPlan = choice === "pro" ? "pro" : "host";
 
   const { supabase, user } = await getUser();
@@ -27,6 +29,12 @@ export async function POST(req: Request) {
 
   // Already paying or trialing: plan changes and cancellations happen in the customer portal.
   if (sub?.stripe_subscription_id && LIVE_STATUSES.includes(sub.status)) return back("checkout=already");
+
+  // Holder price: check the chain right now rather than trusting an old reading.
+  if (holderPrice) {
+    const h = await refreshHolder(user.id).catch(() => null);
+    if (!h?.holder) return back("checkout=not_holder");
+  }
 
   if (founding) {
     const left = await foundingSpotsLeft();
@@ -64,12 +72,16 @@ export async function POST(req: Request) {
       customer: customerId,
       client_reference_id: user.id,
       line_items: [{ price: await priceIdFor(stripe, plan), quantity: 1 }],
-      ...(founding ? { discounts: [{ coupon: FOUNDING_COUPON }] } : { allow_promotion_codes: true }),
+      ...(founding
+        ? { discounts: [{ coupon: FOUNDING_COUPON }] }
+        : holderPrice
+          ? { discounts: [{ coupon: HOLDER_COUPON }] }
+          : { allow_promotion_codes: true }),
       subscription_data: {
         ...(hadTrial ? {} : { trial_period_days: TRIAL_DAYS[plan] }),
-        metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },
+        metadata: { user_id: user.id, plan, founding: founding ? "true" : "false", her_era_holder: holderPrice ? "true" : "false" },
       },
-      metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },
+      metadata: { user_id: user.id, plan, founding: founding ? "true" : "false", her_era_holder: holderPrice ? "true" : "false" },
       integration_identifier: "tappedin-subscribe-qhvzmtra",
       success_url: `${origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/billing?checkout=canceled`,

@@ -4,8 +4,8 @@ import { fmtTime } from "@/lib/format";
 
 type Pt = { t: string; n: number };
 
-// Validated for the dark surface (#141418): lightness band, chroma, CVD & contrast all pass.
-const REACTIONS = "#6f9a1c";
+// Rose reactions and blue listeners on the oxblood surface (#210a10).
+const REACTIONS = "#e8707f";
 const LISTENERS = "#5f86e6";
 const H = 120;
 const PAD = { l: 36, r: 12, t: 10, b: 22 };
