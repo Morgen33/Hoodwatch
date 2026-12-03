@@ -59,3 +59,17 @@ export function liveSlice(s: PublicSpace, top = 5) {
   };
 }
 export type LiveSlice = ReturnType<typeof liveSlice>;
+
+/**
+ * Whether a public Space's host is on Pro (the embeddable leaderboard is a Pro feature).
+ * Returns true when billing isn't enforced yet or the check isn't installed, so nothing breaks before launch.
+ */
+export const embedAllowed = cache(async (slug: string): Promise<boolean> => {
+  const { paywallEnforced } = await import("./billing/entitlements");
+  if (!paywallEnforced()) return true;
+  if (!/^[a-f0-9]{6,32}$/.test(slug)) return false;
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+  const { data, error } = await sb.rpc("tappedin_public_space_plan", { p_slug: slug });
+  if (error) return true;
+  return data === "pro";
+});

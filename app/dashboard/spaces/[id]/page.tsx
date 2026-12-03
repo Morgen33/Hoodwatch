@@ -17,6 +17,9 @@ import { isLive } from "@/lib/live";
 import { headers } from "next/headers";
 import { InsightGrid, OnStage, HostLine, type Analytics } from "@/components/SpaceInsights";
 import { mergeEmojiTallies, mergeLeaderboard, uniqueEmojis } from "@/lib/emoji";
+import { getEntitlement } from "@/lib/billing/entitlements";
+import { FREE_SPACE_LIMIT, planAllows } from "@/lib/billing/plans";
+import { UpgradeCard } from "@/components/billing/Gate";
 
 export default async function SpacePage({ params }: PageProps<"/dashboard/spaces/[id]">) {
   const { id } = await params;
@@ -28,6 +31,21 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     .eq("id", id)
     .maybeSingle();
   if (!space) notFound();
+
+  // Free plan: only the latest few Spaces open. Older ones stay saved for when the host upgrades.
+  const ent = await getEntitlement();
+  if (!planAllows(ent.plan, "history")) {
+    const { data: recent } = await supabase.from("spaces").select("id").order("started_at", { ascending: false }).limit(FREE_SPACE_LIMIT);
+    if (!(recent ?? []).some((r) => r.id === id)) {
+      return (
+        <div className="space-y-4">
+          <Link href="/dashboard" className="text-sm muted hover:underline">← Spaces</Link>
+          <h1 className="text-3xl font-black tracking-tight">{space.title || `Space ${space.space_id}`}</h1>
+          <UpgradeCard feature="history" />
+        </div>
+      );
+    }
+  }
 
   const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }, rx] = await Promise.all([
     supabase.rpc("space_summary", { p_space: id }),
@@ -91,7 +109,11 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           {a?.host.handle && <div className="mt-1 text-sm"><HostLine a={a} /></div>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <DownloadButton id={id} />
+          {planAllows(ent.plan, "exports") ? (
+            <DownloadButton id={id} />
+          ) : (
+            <Link className="btn" href="/dashboard/billing" title="Download is on the Host plan">Download 🔒</Link>
+          )}
           <Link className="btn" href={`/dashboard/spaces/${id}/recap`}>Recap pack</Link>
           <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
           <Link className="btn" href={`/dashboard/compare?ids=${id}`}>Compare</Link>
@@ -118,7 +140,11 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
               Anyone with the link sees the leaderboard, emoji totals and a reactions-per-minute timeline (no names on the timeline) — live during the Space, final results after. Post it when you wrap up.
             </p>
             <div className="pt-2 border-t" style={{ borderColor: "var(--line)" }}>
-              <EmbedCode origin={origin} slug={space.share_slug!} />
+              {planAllows(ent.plan, "embed") ? (
+                <EmbedCode origin={origin} slug={space.share_slug!} />
+              ) : (
+                <p className="text-xs muted">🔒 Embedding this leaderboard on your own site or stream is on Pro. <Link className="link" href="/dashboard/billing">See plans</Link></p>
+              )}
             </div>
           </>
         ) : (
@@ -177,16 +203,20 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           )}
         </div>
 
-        <GiveawayPanel
-          spaceId={id}
-          emojis={uniqueEmojis(s.emojis.map((e) => e.emoji))}
-          initial={(giveaways ?? []) as Giveaway[]}
-          leaderboard={s.leaderboard ?? []}
-          hostHandle={a?.host?.handle ?? null}
-          cohosts={(a?.cohosts ?? []).map((c) => c.handle)}
-          speakers={(a?.speakers ?? []).map((sp) => sp.handle)}
-          selfHandle={profile?.x_handle ?? null}
-        />
+        {planAllows(ent.plan, "giveaway") ? (
+          <GiveawayPanel
+            spaceId={id}
+            emojis={uniqueEmojis(s.emojis.map((e) => e.emoji))}
+            initial={(giveaways ?? []) as Giveaway[]}
+            leaderboard={s.leaderboard ?? []}
+            hostHandle={a?.host?.handle ?? null}
+            cohosts={(a?.cohosts ?? []).map((c) => c.handle)}
+            speakers={(a?.speakers ?? []).map((sp) => sp.handle)}
+            selfHandle={profile?.x_handle ?? null}
+          />
+        ) : (
+          <UpgradeCard feature="giveaway" compact />
+        )}
       </div>
     </div>
   );

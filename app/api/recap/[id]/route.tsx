@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getUser } from "@/lib/supabase/server";
 import { CARDS, SIZES, fmtDuration, loadRecap, zoneClock, type Card, type Size } from "@/lib/recap";
+import { apiLocked } from "@/lib/billing/api";
 
 const BG = "#0b0b0d";
 const PANEL = "#141418";
@@ -14,6 +15,8 @@ const nf = (n: number) => n.toLocaleString("en-US");
 // Shareable recap cards for a Space (top reactors, stats, peak moment, emoji mix). Only the host can generate them.
 export async function GET(req: Request, ctx: RouteContext<"/api/recap/[id]">) {
   const { id } = await ctx.params;
+  const locked = await apiLocked("recap");
+  if (locked) return locked;
   const url = new URL(req.url);
   const card = (CARDS as readonly string[]).includes(url.searchParams.get("card") ?? "") ? (url.searchParams.get("card") as Card) : "top";
   const sizeParam = url.searchParams.get("size") ?? "";

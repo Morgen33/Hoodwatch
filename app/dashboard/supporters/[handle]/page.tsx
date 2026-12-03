@@ -6,6 +6,7 @@ import { fetchReactions, people, pctOf, userKey, type SpaceLite } from "@/lib/st
 import { LocalTime } from "@/components/LocalTime";
 import { CopyButton } from "@/components/CopyButton";
 import { SupporterNotes } from "./SupporterNotes";
+import { lockedFor } from "@/components/billing/Gate";
 
 export async function generateMetadata({ params }: PageProps<"/dashboard/supporters/[handle]">) {
   const { handle } = await params;
@@ -15,6 +16,8 @@ export async function generateMetadata({ params }: PageProps<"/dashboard/support
 type SpaceRow = SpaceLite & { total_reactions: number | null; ended_at: string | null; last_activity_at: string | null };
 
 export default async function Supporter({ params }: PageProps<"/dashboard/supporters/[handle]">) {
+  const locked = await lockedFor("supporters");
+  if (locked) return locked;
   const handle = decodeURIComponent((await params).handle).replace(/^@/, "");
   if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) notFound();
   const key = userKey(handle)!;

@@ -6,10 +6,13 @@ import { PeakTimeline } from "@/components/PeakTimeline";
 import { LocalTime } from "@/components/LocalTime";
 import { SponsorControls } from "./SponsorControls";
 import { PrintButton, SponsorBlurb } from "./SponsorActions";
+import { lockedFor } from "@/components/billing/Gate";
 
 export const metadata = { title: "Sponsor report — Tapped In" };
 
 export default async function Sponsors({ searchParams }: PageProps<"/dashboard/sponsors">) {
+  const locked = await lockedFor("sponsors");
+  if (locked) return locked;
   const q = parseSponsorQuery(await searchParams);
   const [{ spaces, ids, report, seen, truncated }, dbTags] = await Promise.all([loadSponsor(q), loadSponsorTags()]);
   const byId = new Map(spaces.map((s) => [s.id, s]));

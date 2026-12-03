@@ -1,12 +1,15 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
 import { canonicalEmoji } from "@/lib/emoji";
+import { apiLocked } from "@/lib/billing/api";
 
 // Full reaction log for one Space, paged past the 1000-row API limit.
 export async function GET(_req: Request, ctx: RouteContext<"/api/export/space/[id]">) {
   const { id } = await ctx.params;
   const { supabase, user } = await getUser();
   if (!user) return new Response("Sign in first", { status: 401 });
+  const locked = await apiLocked("exports");
+  if (locked) return locked;
 
   const { data: space } = await supabase.from("spaces").select("space_id, title").eq("id", id).maybeSingle();
   if (!space) return new Response("Not found", { status: 404 });

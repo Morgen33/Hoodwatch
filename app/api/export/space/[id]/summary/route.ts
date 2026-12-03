@@ -1,6 +1,7 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
 import { SPACE_REACTIONS, baseEmoji, giveawayEmojiChoices } from "@/lib/emoji";
+import { apiLocked } from "@/lib/billing/api";
 
 type Person = { handle: string | null; name: string | null; total: number; emojis: Map<string, number>; first: number; last: number };
 
@@ -36,6 +37,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/export/space/[id
   const tz = zoneOf(new URL(req.url).searchParams.get("tz"));
   const { supabase, user } = await getUser();
   if (!user) return new Response("Sign in first", { status: 401 });
+  const locked = await apiLocked("exports");
+  if (locked) return locked;
 
   const [{ data: space }, { data: analytics }] = await Promise.all([
     supabase.from("spaces").select("space_id, title, started_at").eq("id", id).maybeSingle(),

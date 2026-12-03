@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
 import { normalizeEmoji } from "@/lib/emoji";
 import type { SponsorTag } from "@/lib/sponsor";
+import { can } from "@/lib/billing/entitlements";
 
 const clean = (t: SponsorTag) => {
   const emoji = normalizeEmoji(String(t.emoji ?? ""));
@@ -16,6 +17,7 @@ export async function saveSponsorTag(t: SponsorTag): Promise<{ ok: boolean }> {
   const { supabase, user } = await getUser();
   const row = clean(t);
   if (!user || !row) return { ok: false };
+  if (!(await can("sponsor_tags"))) return { ok: false };
   const { error } = await supabase.from("sponsor_tags").upsert({ host_id: user.id, ...row }, { onConflict: "host_id,brand,emoji" });
   revalidatePath("/dashboard/sponsors");
   return { ok: !error };
@@ -24,6 +26,7 @@ export async function saveSponsorTag(t: SponsorTag): Promise<{ ok: boolean }> {
 export async function deleteSponsorTag(t: { brand: string; emoji: string }): Promise<{ ok: boolean }> {
   const { supabase, user } = await getUser();
   if (!user) return { ok: false };
+  if (!(await can("sponsor_tags"))) return { ok: false };
   const { error } = await supabase.from("sponsor_tags").delete().eq("host_id", user.id).eq("brand", t.brand).eq("emoji", t.emoji);
   revalidatePath("/dashboard/sponsors");
   return { ok: !error };

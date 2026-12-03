@@ -2,8 +2,11 @@ import { getUser } from "@/lib/supabase/server";
 import { PersonLink } from "@/components/PersonLink";
 import { fmtNum } from "@/lib/format";
 import { LocalTime } from "@/components/LocalTime";
+import { lockedFor } from "@/components/billing/Gate";
 
 export default async function Regulars({ searchParams }: PageProps<"/dashboard/regulars">) {
+  const locked = await lockedFor("regulars");
+  if (locked) return locked;
   const { supabase } = await getUser();
   const { sort, q: q0 } = await searchParams;
   const q = (Array.isArray(q0) ? q0[0] : q0 ?? "").trim().replace(/^@/, "").slice(0, 40);

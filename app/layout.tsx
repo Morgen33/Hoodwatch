@@ -7,18 +7,18 @@ const geistSans = GeistSans;
 const geistMono = GeistMono;
 
 export const metadata: Metadata = {
-  title: "Tapped In — see who's in your Space",
-  description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+  title: "Tapped In: see who's reacting in your X Spaces",
+  description: "Count every reaction in your X Spaces by account: top supporters, fair giveaways, recaps and sponsor reports.",
   applicationName: "Tapped In",
   openGraph: {
     siteName: "Tapped In",
-    title: "Tapped In — see who's in your Space",
-    description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+    title: "Tapped In: see who's reacting in your X Spaces",
+    description: "Count every reaction in your X Spaces by account: top supporters, fair giveaways, recaps and sponsor reports.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Tapped In — see who's in your Space",
-    description: "Live reaction leaderboards, provably fair giveaways, regulars tracking and wallet allowlists for X Spaces.",
+    title: "Tapped In: see who's reacting in your X Spaces",
+    description: "Count every reaction in your X Spaces by account: top supporters, fair giveaways, recaps and sponsor reports.",
   },
 };
 
