@@ -10,6 +10,8 @@ import { PeakTimeline } from "@/components/PeakTimeline";
 import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stats";
 import { GiveawayPanel } from "./GiveawayPanel";
 import { DownloadButton } from "./DownloadButton";
+import { WhoWasThere } from "@/components/WhoWasThere";
+import { loadParticipants } from "@/lib/participants";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { CopyButton } from "@/components/CopyButton";
 import { EmbedCode } from "@/components/EmbedCode";
@@ -47,7 +49,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
     }
   }
 
-  const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }, rx] = await Promise.all([
+  const [{ data: summary }, { data: giveaways }, { data: analytics }, { data: profile }, rx, people] = await Promise.all([
     supabase.rpc("space_summary", { p_space: id }),
     supabase.from("giveaways").select("*").eq("space_uuid", id).order("drawn_at", { ascending: false }),
     supabase.rpc("space_analytics", { p_space: id }),
@@ -55,6 +57,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
       ? supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle()
       : Promise.resolve({ data: null as { x_handle: string | null } | null }),
     fetchReactions(supabase, { spaces: [id] }, 200_000),
+    loadParticipants(supabase, id),
   ]);
   const a = analytics as Analytics | null;
   const raw = summary as Summary;
@@ -169,6 +172,12 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
 
       {a && <InsightGrid a={a} total={s.total} unique={s.unique} />}
       {a && <OnStage a={a} />}
+      <WhoWasThere
+        available={people.available}
+        rows={people.rows}
+        reactors={s?.leaderboard ?? []}
+        listenerTotal={a?.total_live_listeners ?? (space.peak_listeners || null)}
+      />
 
       <PeakTimeline buckets={buckets} occupancy={occupancy} bucketSecs={bucketSecs} peaks={peaks} profileBase="/dashboard/supporters/" />
       {rx.truncated && <p className="text-xs muted -mt-4">Timeline uses the first 200,000 reactions of this Space.</p>}

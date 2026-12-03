@@ -2,6 +2,7 @@ import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
 import { SPACE_REACTIONS, baseEmoji, giveawayEmojiChoices } from "@/lib/emoji";
 import { apiLocked } from "@/lib/billing/api";
+import { ROLE_LABEL, loadParticipants, roleByHandle } from "@/lib/participants";
 
 type Person = { handle: string | null; name: string | null; total: number; emojis: Map<string, number>; first: number; last: number };
 
@@ -83,6 +84,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/export/space/[id
     if (!data || data.length < 1000 || from > 200_000) break;
   }
 
+  const parts = await loadParticipants(supabase, id);
+  const roles = roleByHandle(parts.rows);
   const columns = giveawayEmojiChoices([...emojiTotals.keys()]);
   const title = space.title || `Space ${space.space_id}`;
   const started = +new Date(space.started_at);
@@ -107,19 +110,33 @@ export async function GET(req: Request, ctx: RouteContext<"/api/export/space/[id
     const pct = total ? (n / total) * 100 : 0;
     rows.push([e, n, `${+pct.toFixed(1)}%`]);
   }
-  rows.push(["Total", total, total ? "100%" : "0%"], [], ["Reactors"], ["handle", "display_name", "total", ...columns, "first_reaction", "last_reaction"]);
+  rows.push(["Total", total, total ? "100%" : "0%"], [], ["People"], ["handle", "display_name", "role", "total", ...columns, "first_reaction", "last_reaction"]);
 
+  // "reactor" = reacted but wasn't in the participant list X showed us
+  const roleOf = (h: string | null) => {
+    const r = h ? roles.get(h.replace(/^@/, "").toLowerCase()) : undefined;
+    return r ? ROLE_LABEL[r].toLowerCase() : "reactor";
+  };
   const ranked = [...people.values()].sort((a, b) => b.total - a.total || (a.handle || "").localeCompare(b.handle || ""));
   for (const p of ranked) {
     rows.push([
       p.handle ? `@${p.handle}` : "",
       p.name || (p.handle ? "" : "(unnamed)"),
+      roleOf(p.handle),
       p.total,
       ...columns.map((e) => p.emojis.get(e) || 0),
       stamp(p.first, tz),
       stamp(p.last, tz),
     ]);
   }
+
+  // Everyone else we saw in the Space who never reacted (silent listeners, quiet speakers).
+  const reactedHandles = new Set([...people.values()].map((p) => p.handle?.toLowerCase()).filter(Boolean) as string[]);
+  for (const p of parts.rows) {
+    if (p.handle && reactedHandles.has(p.handle.toLowerCase())) continue;
+    rows.push([p.handle ? `@${p.handle}` : "", p.display_name || "", ROLE_LABEL[p.role].toLowerCase(), 0, ...columns.map(() => 0), "", ""]);
+  }
+  if (!parts.available) rows.push([], ["Note", "Participant roles need the space_participants migration; until then everyone here is listed as reactor."]);
 
   const day = Number.isFinite(started)
     ? new Date(started).toLocaleDateString("en-CA", { timeZone: tz })
