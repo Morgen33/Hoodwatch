@@ -3,7 +3,8 @@ import { PersonLink } from "@/components/PersonLink";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 import type { Giveaway, Summary } from "@/lib/types";
 import { PeakTimeline } from "@/components/PeakTimeline";
 import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stats";
@@ -82,7 +83,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
             />
           </form>
           <div className="mt-1 flex items-center gap-2 text-sm muted">
-            {fmtDate(space.started_at)} ·{" "}
+            <LocalTime t={space.started_at} /> ·{" "}
             <a className="hover:underline" href={`https://x.com/i/spaces/${space.space_id}`} target="_blank" rel="noreferrer">open on X</a>
             {live ? <span className="pill pill-live">● live</span> : <span className="pill">ended</span>}
           </div>

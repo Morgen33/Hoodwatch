@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 
 type Person = { handle: string; name?: string | null; avatar?: string | null };
 export type Analytics = {
@@ -21,7 +23,7 @@ export type Analytics = {
 };
 
 const dur = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => <LocalTime t={iso} fmt="time" />;
 
 function Avatar({ p, size = 28 }: { p: Person; size?: number }) {
   return p.avatar ? (
@@ -72,12 +74,12 @@ export function OnStage({ a }: { a: Analytics }) {
 
 /** The numbers: duration, engagement, peaks, new vs returning, X's own counts. */
 export function InsightGrid({ a, total, unique }: { a: Analytics; total: number; unique: number }) {
-  const tiles: [string, string, string?][] = [
-    ["Duration", dur(a.duration_min), `${time(a.started_at)}${a.ended_at ? ` – ${time(a.ended_at)}` : " – now"}`],
+  const tiles: [string, string, ReactNode?][] = [
+    ["Duration", dur(a.duration_min), <>{time(a.started_at)}{a.ended_at ? <> – {time(a.ended_at)}</> : " – now"}</>],
     ["Engagement rate", a.engagement_rate != null ? `${a.engagement_rate}%` : "—", "of peak listeners reacted"],
     ["Reactions / min", String(a.reactions_per_min), `${fmtNum(total)} total`],
     ["Per reactor", a.avg_per_reactor != null ? String(a.avg_per_reactor) : "—", `avg across ${fmtNum(unique)} people`],
-    ["Peak moment", a.peak_minute ? `${a.peak_minute.n}/min` : "—", a.peak_minute ? `at ${time(a.peak_minute.at)}` : undefined],
+    ["Peak moment", a.peak_minute ? `${a.peak_minute.n}/min` : "—", a.peak_minute ? <>at {time(a.peak_minute.at)}</> : undefined],
     ["New vs returning", `${fmtNum(a.new_reactors)} / ${fmtNum(a.returning_reactors)}`, "first time here / been before"],
     ["Top 10 share", a.top10_share != null ? `${a.top10_share}%` : "—", "of reactions came from the top 10"],
   ];

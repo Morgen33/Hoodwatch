@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getUser } from "@/lib/supabase/server";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 import { isLive } from "@/lib/live";
 
 export default async function Dashboard() {
@@ -55,8 +56,11 @@ export default async function Dashboard() {
                     <Link className="font-semibold hover:underline" href={`/dashboard/spaces/${s.id}`}>
                       {s.title || `Space ${s.space_id}`}
                     </Link>
+                    {s.total_reactions === 0 && !s.peak_listeners && (
+                      <span className="pill ml-2" title="Nothing was captured for this Space. Older extension versions could create a row for a Space you only saw in your timeline.">no data</span>
+                    )}
                   </td>
-                  <td className="muted">{fmtDate(s.started_at)}</td>
+                  <td className="muted"><LocalTime t={s.started_at} /></td>
                   <td>{fmtNum(s.total_reactions)}</td>
                   <td>{fmtNum(s.peak_listeners)}</td>
                   <td>{isLive(s.ended_at, s.last_activity_at) ? <span className="pill pill-live">● live</span> : <span className="pill">ended</span>}</td>
