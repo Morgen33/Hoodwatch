@@ -1,37 +1,34 @@
--- Tapped In: HER ERA holder perks (mint-to-unlock access and the holder price).
+-- Tapped In: HER ERA holder access (hold 1 = Host free, hold 3 = Pro free, while you hold them).
 -- ADDITIVE ONLY and idempotent. Creates three tables and one read-only function if they don't exist.
 -- It never alters, replaces, or deletes any existing table, function, policy, or row. Safe to run more than once.
 --
 -- Who writes here: only the server, with the service_role key (it bypasses RLS). Signed-in hosts can READ their own
 -- rows. Nobody else can read anything, except the small embed function at the bottom.
 
--- Wallets a host has proven they control (by signing a message). One wallet belongs to one Tapped In account.
+-- Wallets a host has proven they control (by signing a message). One wallet per Tapped In account, and one account per wallet.
 create table if not exists public.her_era_wallets (
   address          text primary key check (address = lower(address) and address ~ '^0x[0-9a-f]{40}$'),
-  user_id          uuid not null references auth.users (id) on delete cascade,
-  held             integer not null default 0,   -- HER ERA in this wallet at the last check
+  user_id          uuid not null unique references auth.users (id) on delete cascade,
+  held             integer not null default 0,   -- HER ERA in this wallet at the last check (includes ones that don't count)
   verified_at      timestamptz not null default now(),
   last_checked_at  timestamptz not null default now()
 );
 create index if not exists her_era_wallets_user_idx on public.her_era_wallets (user_id);
 
--- Each HER ERA token can unlock mint access once, for one account, ever.
+-- Each HER ERA token can be claimed by only one Tapped In account at a time. Selling it releases the claim.
 create table if not exists public.her_era_claims (
   token_id    integer primary key check (token_id between 1 and 2626),
   user_id     uuid not null references auth.users (id) on delete cascade,
   address     text not null,
-  mint_tx     text not null,
-  plan        text not null check (plan in ('host', 'pro')),
   claimed_at  timestamptz not null default now()
 );
 create index if not exists her_era_claims_user_idx on public.her_era_claims (user_id);
 
--- What HER ERA currently gives a host: free access until a date, and whether they're a holder (holder price).
+-- What HER ERA currently gives a host, based on how many claimed tokens they still hold.
 create table if not exists public.her_era_access (
   user_id           uuid primary key references auth.users (id) on delete cascade,
-  access_plan       text check (access_plan in ('host', 'pro')),
-  access_until      timestamptz,
-  holder            boolean not null default false,
+  access_plan       text check (access_plan in ('host', 'pro')), -- null once they drop below 1
+  held              integer not null default 0,
   holder_checked_at timestamptz,
   updated_at        timestamptz not null default now()
 );
@@ -57,7 +54,7 @@ revoke all on public.her_era_wallets, public.her_era_claims, public.her_era_acce
 revoke insert, update, delete on public.her_era_wallets, public.her_era_claims, public.her_era_access from authenticated;
 grant select on public.her_era_wallets, public.her_era_claims, public.her_era_access to authenticated;
 
--- Same as tappedin_public_space_plan, but also counts free access unlocked by minting HER ERA.
+-- Same as tappedin_public_space_plan, but also counts free access from holding HER ERA.
 -- New name on purpose, so the original function is left untouched. The embed tries this one first.
 do $$
 begin
@@ -78,9 +75,9 @@ begin
         select case
           when sub.comped then 'pro'
           when sub.status in ('trialing', 'active', 'past_due') and sub.plan = 'pro' then 'pro'
-          when acc.access_until > now() and acc.access_plan = 'pro' then 'pro'
+          when acc.access_plan = 'pro' then 'pro'
           when sub.status in ('trialing', 'active', 'past_due') then sub.plan
-          when acc.access_until > now() then acc.access_plan
+          when acc.access_plan is not null then acc.access_plan
           else 'free'
         end
         from public.spaces s

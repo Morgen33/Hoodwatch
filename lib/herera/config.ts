@@ -4,10 +4,10 @@ export const HER_ERA = {
   name: "HER ERA",
   chainId: 1, // Ethereum mainnet
   contract: "0xcf7d63a79D64531719c41d9CF3C18146EcDc4938",
-  /** Block the collection contract went live in; mint lookups start here. */
+  /** Block the collection contract went live in; inventory lookups start here. */
   deployBlock: BigInt(26120727),
   maxSupply: 2626,
-  /** IDs 1–200 were minted to the team up front. */
+  /** IDs 1–200 were minted to the team up front. Ones still in a team wallet don't count. */
   teamReserved: 200,
   mintUrl: "https://mint.nationalweb3womensday.com/",
   openseaUrl: "https://opensea.io/assets/ethereum/0xcf7d63a79D64531719c41d9CF3C18146EcDc4938",
@@ -15,6 +15,20 @@ export const HER_ERA = {
   /** Mint price per piece by phase, in dollars (charged in ETH at mint time), before the mint site's fee. */
   phasePrices: [5, 6, 7],
 } as const;
+
+/**
+ * Wallets that hold the team's own HER ERA. Any token currently sitting in one of these
+ * (including leftover IDs 1–200) is not claimable and does not unlock Tapped In.
+ * 0x0263… received the 200 reserved IDs at mint; 0x8c85… is the collection owner.
+ */
+export const TEAM_WALLETS = [
+  "0x026369c3895240b895fd43a6f48cad8b184f84b8",
+  "0x8c853ca0163df0772a6c7c31eb37a85c9ba18de6",
+] as const;
+
+export function isTeamWallet(address: string) {
+  return (TEAM_WALLETS as readonly string[]).includes(address.toLowerCase());
+}
 
 /** A HER ERA portrait, straight from the collection's permanent Arweave storage. */
 export const herEraArt = (id: number) =>
@@ -27,17 +41,14 @@ export const NW3WD = {
   handle: "@Web3WomensDay",
 } as const;
 
-/**
- * Minting unlocks a stretch of free access. Each paid mint from your own wallet counts once, ever.
- * A HER ERA costs about $6.25–$8.35 to mint all in ($5–7 + the mint site's $1 + 5% fee).
- */
-export const MINT_ACCESS = {
-  host: { mints: 1, days: 60 },
-  pro: { mints: 3, days: 90 },
-} as const;
+/** How many HER ERA you need to hold, minted or bought, for free Host or Pro. */
+export const HOLD_ACCESS = { host: 1, pro: 3 } as const;
 
-/** Holding any HER ERA (minted or bought) gets Host at this monthly price for as long as you hold. */
-export const HOLDER_HOST_PRICE = 5;
+export function planForHeld(n: number): "host" | "pro" | null {
+  if (n >= HOLD_ACCESS.pro) return "pro";
+  if (n >= HOLD_ACCESS.host) return "host";
+  return null;
+}
 
 /** How long a signed wallet-link message stays valid. */
 export const LINK_MESSAGE_TTL_MS = 15 * 60_000;

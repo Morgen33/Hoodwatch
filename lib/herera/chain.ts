@@ -1,9 +1,9 @@
-import { createPublicClient, http, parseAbi, parseAbiItem, zeroAddress, type Address } from "viem";
+import { createPublicClient, http, parseAbi, parseAbiItem, type Address } from "viem";
 import { mainnet } from "viem/chains";
-import { HER_ERA } from "./config";
+import { HER_ERA, isTeamWallet } from "./config";
 
-// Reads go to a public Ethereum RPC. Mint history needs eth_getLogs over the whole collection, which most free
-// endpoints cap at a few thousand blocks, so that uses a separate URL that allows it. Both can be overridden.
+// Reads go to a public Ethereum RPC. Listing a wallet's tokens needs eth_getLogs over the whole collection,
+// which most free endpoints cap at a few thousand blocks, so that uses a separate URL that allows it. Both can be overridden.
 const READ_RPC = process.env.HER_ERA_RPC_URL || "https://ethereum-rpc.publicnode.com";
 const LOGS_RPC = process.env.HER_ERA_LOGS_RPC_URL || process.env.HER_ERA_RPC_URL || "https://mainnet.gateway.tenderly.co";
 
@@ -36,39 +36,34 @@ export async function heldBy(address: string): Promise<number> {
   return Number(await reader.readContract({ address: contract, abi: ABI, functionName: "balanceOf", args: [address as Address] }));
 }
 
-export type PaidMint = { tokenId: number; tx: string };
+export type HeldToken = { tokenId: number; address: string };
 
 /**
- * HER ERA this wallet minted itself, paid for, and still holds.
- * "Minted itself" = a mint Transfer to the wallet in a transaction the wallet sent to the collection contract.
- * "Paid for" = the transaction carried ETH, so free claims don't count. Team reserve IDs never count.
+ * HER ERA currently in this wallet that can unlock Tapped In.
+ * Minted or bought, both count. Tokens sitting in a team or mint wallet do not,
+ * so leftover IDs 1–200 in the team's reserve wallet never get someone free Pro.
  */
-export async function paidMintsHeldBy(address: string): Promise<PaidMint[]> {
+export async function claimableHeldBy(address: string): Promise<HeldToken[]> {
   const me = address.toLowerCase();
+  if (isTeamWallet(me)) return [];
   const logs = await logsClient.getLogs({
     address: contract,
     event: TRANSFER,
-    args: { from: zeroAddress, to: address as Address },
+    args: { to: address as Address },
     fromBlock: HER_ERA.deployBlock,
     toBlock: "latest",
   });
-  const byTx = new Map<string, number[]>();
-  for (const l of logs) {
-    const id = Number(l.args.tokenId);
-    if (!l.transactionHash || id <= HER_ERA.teamReserved) continue;
-    byTx.set(l.transactionHash, [...(byTx.get(l.transactionHash) ?? []), id]);
-  }
-  const out: PaidMint[] = [];
-  for (const [hash, ids] of byTx) {
-    const tx = await reader.getTransaction({ hash: hash as `0x${string}` }).catch(() => null);
-    if (!tx || tx.from.toLowerCase() !== me || tx.to?.toLowerCase() !== contract.toLowerCase() || tx.value <= BigInt(0)) continue;
-    for (const id of ids) out.push({ tokenId: id, tx: hash });
-  }
-  // Still in this wallet: a minted piece that's been sold or moved no longer counts.
+  const ids = [...new Set(logs.map((l) => Number(l.args.tokenId)).filter((id) => id >= 1 && id <= HER_ERA.maxSupply))];
   const owners = await Promise.all(
-    out.map((m) => reader.readContract({ address: contract, abi: ABI, functionName: "ownerOf", args: [BigInt(m.tokenId)] }).catch(() => null)),
+    ids.map((id) => reader.readContract({ address: contract, abi: ABI, functionName: "ownerOf", args: [BigInt(id)] }).catch(() => null)),
   );
-  return out.filter((_, i) => owners[i]?.toLowerCase() === me).sort((a, b) => a.tokenId - b.tokenId);
+  return ids
+    .filter((_, i) => {
+      const owner = owners[i]?.toLowerCase();
+      return owner === me && !isTeamWallet(owner);
+    })
+    .sort((a, b) => a - b)
+    .map((tokenId) => ({ tokenId, address: me }));
 }
 
 /** Checks a wallet signature. Works for normal wallets and smart-contract wallets (ERC-1271). */
