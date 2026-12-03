@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { chainLabel } from "@/lib/chains";
 import { notFound } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { fmtNum } from "@/lib/format";
@@ -179,7 +180,7 @@ export default async function Supporter({ params }: PageProps<"/dashboard/suppor
                       return (
                         <li key={i} className="flex gap-2 min-w-0">
                           {camp ? <Link className="hover:underline truncate" href={`/dashboard/campaigns/${camp.id}`}>{camp.title}</Link> : <span>Allowlist</span>}
-                          <span className="muted ml-auto font-mono text-xs shrink-0">{c.chain} · {String(c.wallet).slice(0, 6)}…{String(c.wallet).slice(-4)}</span>
+                          <span className="muted ml-auto font-mono text-xs shrink-0">{chainLabel(c.chain)} · {String(c.wallet).slice(0, 6)}…{String(c.wallet).slice(-4)}</span>
                         </li>
                       );
                     })}

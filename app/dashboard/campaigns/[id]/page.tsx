@@ -8,6 +8,7 @@ import { fmtNum } from "@/lib/format";
 import { LocalTime } from "@/components/LocalTime";
 import { CopyButton } from "@/components/CopyButton";
 import { lockedFor } from "@/components/billing/Gate";
+import { campaignChainText, chainLabel } from "@/lib/chains";
 
 export default async function CampaignPage({ params }: PageProps<"/dashboard/campaigns/[id]">) {
   const locked = await lockedFor("allowlists");
@@ -43,7 +44,7 @@ export default async function CampaignPage({ params }: PageProps<"/dashboard/cam
           <h1 className="text-3xl font-black tracking-tight mt-1">{c.title}</h1>
           <p className="muted mt-1 text-sm">
             {c.min_reactions}+ reaction{c.min_reactions > 1 ? "s" : ""} in {space ? (space.title || `Space ${space.space_id}`) : "any of your Spaces"} ·{" "}
-            <span className="capitalize">{c.chain === "any" ? "Solana or Ethereum" : c.chain}</span>
+            <span>{campaignChainText(c.chain)}</span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -74,7 +75,7 @@ export default async function CampaignPage({ params }: PageProps<"/dashboard/cam
                 <tr key={cl.x_username + cl.wallet}>
                   <td><Link className="hover:underline" href={profileHref(cl.x_username)}>@{cl.x_username}</Link></td>
                   <td className="font-mono text-xs break-all">{cl.wallet}</td>
-                  <td className="muted capitalize">{cl.chain}</td>
+                  <td className="muted">{chainLabel(cl.chain)}</td>
                   <td className="muted"><LocalTime t={cl.created_at} /></td>
                 </tr>
               ))}

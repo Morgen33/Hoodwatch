@@ -2,9 +2,10 @@ import { getUser } from "@/lib/supabase/server";
 import { SignInButton } from "@/components/SignInButton";
 import { ClaimForm } from "./ClaimForm";
 import { Wordmark } from "@/components/Wordmark";
+import type { CampaignChain } from "@/lib/chains";
 
 type Status = {
-  found: boolean; title?: string; host?: string; open?: boolean; chain?: "solana" | "ethereum" | "any";
+  found: boolean; title?: string; host?: string; open?: boolean; chain?: CampaignChain;
   min_reactions?: number; signed_in?: boolean; handle?: string; reactions?: number; eligible?: boolean;
   wallet?: string | null; wallet_chain?: string | null;
 };
@@ -52,7 +53,7 @@ export default async function ClaimPage({ params }: PageProps<"/c/[slug]">) {
                 <div>Signed in as <b>@{s.handle}</b></div>
                 <div>
                   You have <b>{s.reactions}</b> reaction{s.reactions === 1 ? "" : "s"} logged — you need <b>{s.min_reactions}</b>.
-                  Pull up to the next Space and get those emojis in 🔥
+                  Come to the next Space and get those emojis in.
                 </div>
               </div>
             ) : (
