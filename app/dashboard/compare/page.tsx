@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { profileHref } from "@/components/PersonLink";
 import { getUser } from "@/lib/supabase/server";
 import { fmtNum } from "@/lib/format";
 import { fetchReactions, audienceBySpace, overlapMatrix, overlapSummary, parseIds, one, type SpaceLite } from "@/lib/stats";
@@ -208,7 +209,7 @@ export default async function Compare({ searchParams }: PageProps<"/dashboard/co
                   </div>
                   <div className="flex flex-wrap gap-1.5 text-sm">
                     {summary.inAll.slice(0, 60).map((u) => (
-                      <a key={u} className="rounded-full px-2.5 py-1 hover:opacity-80" style={{ background: "var(--panel-2)" }} href={`https://x.com/${u}`} target="_blank" rel="noreferrer">@{u}</a>
+                      <Link key={u} className="rounded-full px-2.5 py-1 hover:opacity-80" style={{ background: "var(--panel-2)" }} href={profileHref(u)}>@{u}</Link>
                     ))}
                     {summary.inAll.length > 60 && <span className="muted text-sm self-center">+{summary.inAll.length - 60} more</span>}
                   </div>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { profileHref } from "@/components/PersonLink";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -67,7 +68,7 @@ export default async function CampaignPage({ params }: PageProps<"/dashboard/cam
             <tbody>
               {claims.map((cl) => (
                 <tr key={cl.x_username + cl.wallet}>
-                  <td><a className="hover:underline" href={`https://x.com/${cl.x_username}`} target="_blank" rel="noreferrer">@{cl.x_username}</a></td>
+                  <td><Link className="hover:underline" href={profileHref(cl.x_username)}>@{cl.x_username}</Link></td>
                   <td className="font-mono text-xs break-all">{cl.wallet}</td>
                   <td className="muted capitalize">{cl.chain}</td>
                   <td className="muted">{fmtDate(cl.created_at)}</td>
