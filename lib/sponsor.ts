@@ -2,6 +2,23 @@ import { getUser } from "./supabase/server";
 import { baseEmoji, normalizeEmoji } from "./emoji";
 import { fetchReactions, parseIds, sponsorReport, type SpaceLite } from "./stats";
 
+export type SponsorTag = { brand: string; emoji: string; spaces: string };
+
+/**
+ * The host's saved sponsor tags from the sponsor_tags table.
+ * Returns null when the table isn't there yet (migration not run), so the page falls back to browser storage.
+ */
+export async function loadSponsorTags(): Promise<SponsorTag[] | null> {
+  const { supabase } = await getUser();
+  const { data, error } = await supabase
+    .from("sponsor_tags")
+    .select("brand, emoji, spaces")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) return null;
+  return (data ?? []) as SponsorTag[];
+}
+
 export type SponsorQuery = { brand: string; emoji: string | null; spaceIds: string[]; all: boolean };
 
 export function parseSponsorQuery(sp: Record<string, string | string[] | undefined>): SponsorQuery {

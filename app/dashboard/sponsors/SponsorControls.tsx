@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { giveawayEmojiChoices } from "@/lib/emoji";
+import { deleteSponsorTag, importSponsorTags, saveSponsorTag } from "./actions";
 
 type SpaceOpt = { id: string; title: string | null; space_id: string; started_at: string };
 type Tag = { brand: string; emoji: string; spaces: string };
@@ -24,6 +25,7 @@ export function SponsorControls({
   emoji: emoji0,
   seen,
   all: all0,
+  dbTags,
 }: {
   spaces: SpaceOpt[];
   selected: string[];
@@ -31,18 +33,26 @@ export function SponsorControls({
   emoji: string | null;
   seen: string[];
   all: boolean;
+  /** Tags from the account, or null when the sponsor_tags table isn't set up (browser-only mode). */
+  dbTags: Tag[] | null;
 }) {
   const router = useRouter();
   const [brand, setBrand] = useState(brand0);
   const [emoji, setEmoji] = useState(emoji0 ?? "");
   const [all, setAll] = useState(all0);
   const [picked, setPicked] = useState<Set<string>>(new Set(selected));
-  const [tags, setTags] = useState<Tag[]>([]);
+  const db = dbTags !== null;
+  const [local, setLocal] = useState<Tag[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const tags = db ? dbTags! : local;
+  const keyOf = (t: Tag) => t.brand + "\u0000" + t.emoji;
+  const toMove = db ? local.filter((t) => !dbTags!.some((d) => keyOf(d) === keyOf(t))) : [];
   const [showAll, setShowAll] = useState(false);
   const choices = useMemo(() => giveawayEmojiChoices(seen), [seen]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setTags(loadTags()), []);
+  useEffect(() => setLocal(loadTags()), []);
 
   const spacesParam = all ? "all" : [...picked].join(",");
   function run(next?: Partial<{ brand: string; emoji: string; spaces: string }>) {
@@ -55,23 +65,56 @@ export function SponsorControls({
     if (s) p.set("spaces", s);
     router.push(`/dashboard/sponsors?${p.toString()}`);
   }
-  function saveTag() {
-    if (!emoji) return;
-    const t: Tag = { brand: brand.trim() || "Sponsor", emoji, spaces: spacesParam };
-    const next = [t, ...tags.filter((x) => !(x.brand === t.brand && x.emoji === t.emoji))].slice(0, 30);
-    setTags(next);
+  function saveLocal(next: Tag[]) {
+    setLocal(next);
     localStorage.setItem(KEY, JSON.stringify(next));
   }
-  function removeTag(i: number) {
-    const next = tags.filter((_, j) => j !== i);
-    setTags(next);
-    localStorage.setItem(KEY, JSON.stringify(next));
+  async function saveTag() {
+    if (!emoji) return;
+    const t: Tag = { brand: brand.trim() || "Sponsor", emoji, spaces: spacesParam };
+    if (db) {
+      setBusy(true);
+      const r = await saveSponsorTag(t).catch(() => ({ ok: false }));
+      setBusy(false);
+      if (r.ok) {
+        setNote(null);
+        router.refresh();
+        return;
+      }
+      setNote("Couldn't save to your account, so it's saved in this browser for now.");
+    }
+    saveLocal([t, ...local.filter((x) => keyOf(x) !== keyOf(t))].slice(0, 30));
+  }
+  async function removeTag(t: Tag) {
+    if (db && dbTags!.some((d) => keyOf(d) === keyOf(t))) {
+      setBusy(true);
+      await deleteSponsorTag({ brand: t.brand, emoji: t.emoji }).catch(() => null);
+      setBusy(false);
+      router.refresh();
+    }
+    if (local.some((x) => keyOf(x) === keyOf(t))) saveLocal(local.filter((x) => keyOf(x) !== keyOf(t)));
+  }
+  async function moveToAccount() {
+    setBusy(true);
+    const r = await importSponsorTags(toMove).catch(() => ({ ok: false }));
+    setBusy(false);
+    if (r.ok) {
+      saveLocal([]);
+      setNote(null);
+      router.refresh();
+    } else setNote("Couldn't move them right now. They're still in this browser.");
   }
   const visibleSpaces = showAll ? spaces : spaces.slice(0, 8);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
   return (
     <div className="card space-y-4 no-print">
+      {toMove.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ background: "var(--panel-2)" }}>
+          <span>{toMove.length} saved {toMove.length === 1 ? "tag is" : "tags are"} only in this browser.</span>
+          <button className="btn py-1 px-3 ml-auto" disabled={busy} onClick={moveToAccount}>Move to my account</button>
+        </div>
+      )}
       {tags.length > 0 && (
         <div>
           <div className="label mb-1.5">Saved sponsor tags</div>
@@ -88,7 +131,7 @@ export function SponsorControls({
                 >
                   <span className="emoji">{t.emoji}</span> {t.brand}
                 </button>
-                <button className="px-1.5 muted hover:text-white" aria-label={`Remove ${t.brand}`} onClick={() => removeTag(i)}>×</button>
+                <button className="px-1.5 muted hover:text-white" aria-label={`Remove ${t.brand}`} disabled={busy} onClick={() => removeTag(t)}>×</button>
               </span>
             ))}
           </div>
@@ -148,9 +191,11 @@ export function SponsorControls({
 
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary" disabled={!emoji || (!all && !picked.size)} onClick={() => run()}>Build report</button>
-        <button className="btn" disabled={!emoji} onClick={saveTag}>Save tag</button>
+        <button className="btn" disabled={!emoji || busy} onClick={saveTag}>Save tag</button>
       </div>
-      <p className="text-xs muted">Saved tags live in this browser only.</p>
+      <p className="text-xs muted">
+        {note ?? (db ? "Saved tags are stored on your account, so they show up on any device." : "Saved tags live in this browser for now.")}
+      </p>
     </div>
   );
 }
