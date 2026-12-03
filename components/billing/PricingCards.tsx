@@ -91,7 +91,7 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
         </div>
         <div className="mt-auto pt-5 space-y-2">
           {foundingOpen && cta("founding", `Claim a founding spot · $${PRICE.founding}/mo`, true)}
-          {cta("host", foundingOpen ? `Or Host at $${PRICE.host}/mo` : `Start ${TRIAL_DAYS}-day free trial`, !foundingOpen)}
+          {cta("host", foundingOpen ? `Or Host at $${PRICE.host}/mo` : `Start ${TRIAL_DAYS.host}-day free trial`, !foundingOpen)}
         </div>
       </div>
 
@@ -106,7 +106,7 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
         </div>
         <p className="text-sm muted mt-1">For hosts with sponsors who want receipts. One deal covers the year.</p>
         <List items={PRO} />
-        <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS}-day free trial`)}</div>
+        <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS.pro}-day free trial`)}</div>
       </div>
     </div>
   );

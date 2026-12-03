@@ -2,7 +2,7 @@ import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
 import { foundingSpotsLeft, getStripe } from "@/lib/billing/stripe";
 import { syncSubscription } from "@/lib/billing/sync";
-import { PLAN_NAME, PRICE } from "@/lib/billing/plans";
+import { PLAN_NAME, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
 import { PricingCards } from "@/components/billing/PricingCards";
 import { PortalButton } from "@/components/billing/PlanButton";
 import { LocalTime } from "@/components/LocalTime";
@@ -47,7 +47,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
     <div className="space-y-8">
       <div>
         <h1 className="text-3xl font-black tracking-tight">Plan &amp; billing</h1>
-        <p className="muted mt-1">Every paid plan starts with 7 free days. Cancel any time, in two clicks.</p>
+        <p className="muted mt-1">Host starts with {TRIAL_DAYS.host} free days, Pro with {TRIAL_DAYS.pro}. Cancel any time, in two clicks.</p>
       </div>
 
       {note && <div className="card text-sm">{note}</div>}

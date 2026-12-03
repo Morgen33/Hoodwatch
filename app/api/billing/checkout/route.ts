@@ -66,7 +66,7 @@ export async function POST(req: Request) {
       line_items: [{ price: await priceIdFor(stripe, plan), quantity: 1 }],
       ...(founding ? { discounts: [{ coupon: FOUNDING_COUPON }] } : { allow_promotion_codes: true }),
       subscription_data: {
-        ...(hadTrial ? {} : { trial_period_days: TRIAL_DAYS }),
+        ...(hadTrial ? {} : { trial_period_days: TRIAL_DAYS[plan] }),
         metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },
       },
       metadata: { user_id: user.id, plan, founding: founding ? "true" : "false" },

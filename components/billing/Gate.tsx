@@ -15,7 +15,7 @@ export function UpgradeCard({ feature, compact }: { feature: Feature; compact?: 
         {need === "pro"
           ? `Pro is $${PRICE.pro}/month and covers sponsor reports, sponsor tags and the embeddable leaderboard, on top of everything in Host.`
           : `Host is $${PRICE.host}/month and opens up your full history, giveaways, recaps, Community and Compare.`}{" "}
-        Your first {TRIAL_DAYS} days are free, and your data is all still here.
+        Your first {TRIAL_DAYS[need]} days are free, and your data is all still here.
       </p>
       <Link className="btn btn-primary" href="/dashboard/billing">See plans</Link>
     </div>

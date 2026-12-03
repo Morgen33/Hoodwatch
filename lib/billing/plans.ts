@@ -3,10 +3,11 @@
 export type Plan = "free" | "host" | "pro";
 export type PaidPlan = Exclude<Plan, "free">;
 
-export const TRIAL_DAYS = 7;
 export const FOUNDING_LIMIT = 25;
 export const FREE_SPACE_LIMIT = 3;
-export const PRICE = { host: 10, pro: 20, founding: 5 } as const;
+export const PRICE = { host: 10, pro: 17, founding: 5 } as const;
+/** Free trial length, in days, for a new Host or Pro subscription. Founding uses Host's trial. */
+export const TRIAL_DAYS = { host: 7, pro: 10 } as const;
 
 export type Feature =
   | "history"

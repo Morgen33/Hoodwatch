@@ -30,8 +30,8 @@ const FAQ: [string, React.ReactNode][] = [
     "Yes. Have the Space playing on x.com in Chrome while it runs. The extension counts reactions as your browser receives them, so if you're not in the room, nothing gets counted.",
   ],
   [
-    `Is the ${TRIAL_DAYS}-day trial actually free?`,
-    `Yes. You add a card at checkout, and nothing is charged until day ${TRIAL_DAYS + 1}. Cancel before then from Plan & billing and you pay nothing. We'd rather you try it on a couple of real Spaces than guess.`,
+    "Are the free trials actually free?",
+    `Yes. Host gets ${TRIAL_DAYS.host} free days and Pro gets ${TRIAL_DAYS.pro}. You add a card at checkout, and nothing is charged until the trial ends. Cancel before then from Plan & billing and you pay nothing. We'd rather you try it on a couple of real Spaces than guess.`,
   ],
   [
     "What happens if I cancel or my trial ends?",
@@ -151,7 +151,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       <section id="pricing" className="mx-auto max-w-5xl px-5 pb-16 scroll-mt-6">
         <h2 className="text-2xl font-bold">Pricing</h2>
         <p className="mt-1 muted">
-          Start free. Every paid plan comes with {TRIAL_DAYS} free days, and you can cancel in two clicks.
+          Start free. Host comes with {TRIAL_DAYS.host} free days, Pro with {TRIAL_DAYS.pro}, and you can cancel in two clicks.
         </p>
         <div className="mt-6">
           <PricingCards signedIn={signedIn} foundingLeft={foundingLeft} />
