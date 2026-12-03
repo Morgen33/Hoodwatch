@@ -63,3 +63,19 @@ export const PLAN_NAME: Record<Plan, string> = { free: "Free", host: "Host", pro
 
 /** Stripe statuses that still get the paid features. past_due keeps access while Stripe retries the card. */
 export const LIVE_STATUSES = ["trialing", "active", "past_due"];
+
+/** What the Chrome extension unlocks. Free sees the live emoji counts only; everything else needs a plan. */
+export type ExtensionFeature = "feed" | "leaderboard" | "giveaway" | "post";
+
+export const EXTENSION_FEATURE_PLAN: Record<ExtensionFeature, PaidPlan> = {
+  feed: "host",
+  leaderboard: "host",
+  giveaway: "host",
+  post: "host",
+};
+
+export function extensionFeatures(plan: Plan): Record<ExtensionFeature, boolean> {
+  const out = {} as Record<ExtensionFeature, boolean>;
+  for (const f of Object.keys(EXTENSION_FEATURE_PLAN) as ExtensionFeature[]) out[f] = RANK[plan] >= RANK[EXTENSION_FEATURE_PLAN[f]];
+  return out;
+}
