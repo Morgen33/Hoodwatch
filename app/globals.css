@@ -26,6 +26,19 @@
 }
 
 html { color-scheme: dark; }
+
+/* Light look for embeds (?theme=light) */
+.theme-light {
+  --bg: #ffffff;
+  --panel: #f6f6f8;
+  --panel-2: #ececf1;
+  --line: #e0e0e7;
+  --text: #121216;
+  --muted: #62626e;
+  --accent: #5d8f0a;
+  --accent-ink: #ffffff;
+  color-scheme: light;
+}
 body { background: var(--bg); color: var(--text); font-family: var(--font-sans), system-ui, sans-serif; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }

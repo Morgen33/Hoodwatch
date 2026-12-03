@@ -33,6 +33,7 @@ export function PeakTimeline({
   title = "Peak moments",
   profileBase,
   emptyText = "The timeline fills in once reactions start coming in.",
+  details = true,
 }: {
   buckets: TBucket[];
   occupancy?: Pt[];
@@ -42,6 +43,8 @@ export function PeakTimeline({
   /** e.g. "/dashboard/supporters/" — links people to their profile instead of X */
   profileBase?: string;
   emptyText?: string;
+  /** false when only counts are known (public pages): hides the emoji and people breakdown */
+  details?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
@@ -205,18 +208,18 @@ export function PeakTimeline({
       )}
 
       {sb && sb.n > 0 && (
-        <div className="mt-4 rounded-xl p-4 grid gap-4 sm:grid-cols-[180px_1fr_1fr]" style={{ background: "var(--panel-2)" }}>
+        <div className={`mt-4 rounded-xl p-4 grid gap-4 ${details ? "sm:grid-cols-[180px_1fr_1fr]" : ""}`} style={{ background: "var(--panel-2)" }}>
           <div>
             <div className="label">{peakOf(sb.t) ? `Peak ${peakOf(sb.t)!.rank}` : "Moment"}</div>
             <div className="text-2xl font-black mt-0.5">{clock(sb.t)}</div>
             <div className="text-sm muted">to {clock(sb.t + step)}</div>
             <div className="mt-2 text-sm">
-              <b>{nf.format(sb.n)}</b> reactions{sb.unique != null && <> from <b>{nf.format(sb.unique)}</b> {sb.unique === 1 ? "person" : "people"}</>}
+              <b>{nf.format(sb.n)}</b> reactions{details && sb.unique != null && <> from <b>{nf.format(sb.unique)}</b> {sb.unique === 1 ? "person" : "people"}</>}
             </div>
             {peakOf(sb.t)?.lift != null && <div className="text-sm muted">{peakOf(sb.t)!.lift}× a typical {per}</div>}
             {listenersAt(sb.t) && <div className="text-sm muted">{nf.format(listenersAt(sb.t)!.n)} listening</div>}
           </div>
-          <div>
+          {details && <div>
             <div className="label mb-1">What they sent</div>
             {sb.emojis?.length ? (
               <div className="space-y-1">
@@ -231,8 +234,8 @@ export function PeakTimeline({
                 ))}
               </div>
             ) : <div className="text-sm muted">—</div>}
-          </div>
-          <div className="min-w-0">
+          </div>}
+          {details && <div className="min-w-0">
             <div className="label mb-1">Who drove it</div>
             {sb.people?.length ? (
               <ol className="space-y-1 text-sm">
@@ -244,21 +247,23 @@ export function PeakTimeline({
                 ))}
               </ol>
             ) : <div className="text-sm muted">Names not available</div>}
-          </div>
+          </div>}
         </div>
       )}
 
       <details className="mt-3 text-sm">
         <summary className="muted cursor-pointer">Show as table</summary>
         <table className="tbl mt-2">
-          <thead><tr><th>Time</th><th>Reactions</th><th>People</th><th>Top emoji</th></tr></thead>
+          <thead><tr><th>Time</th><th>Reactions</th>{details && <><th>People</th><th>Top emoji</th></>}</tr></thead>
           <tbody>
             {buckets.filter((b) => b.n > 0).map((b) => (
               <tr key={b.t}>
                 <td>{clock(b.t)}</td>
                 <td>{b.n}</td>
-                <td>{b.unique ?? "—"}</td>
-                <td><span className="emoji">{b.emojis?.[0]?.emoji ?? ""}</span></td>
+                {details && <>
+                  <td>{b.unique ?? "—"}</td>
+                  <td><span className="emoji">{b.emojis?.[0]?.emoji ?? ""}</span></td>
+                </>}
               </tr>
             ))}
           </tbody>
