@@ -26,8 +26,8 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
   const trialDays = ent.trialDaysLeft;
   const planLabel = ent.comped
     ? "Pro"
-    : ent.mintAccess && ent.billedPlan === ent.mintAccess.plan && ent.status !== "active" && ent.status !== "trialing"
-      ? `${PLAN_NAME[ent.mintAccess.plan]} · HER ERA`
+    : ent.holderAccess && (ent.paidPlan === "free" || (ent.holderAccess.plan === "pro" && ent.paidPlan !== "pro"))
+      ? `${PLAN_NAME[ent.holderAccess.plan]} · HER ERA`
       : trialDays != null
       ? `${PLAN_NAME[ent.billedPlan]} trial · ${trialDays}d left`
       : ent.billedPlan === "free"

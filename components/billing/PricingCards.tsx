@@ -2,7 +2,7 @@ import { SignInButton } from "@/components/SignInButton";
 import { FOUNDING_LIMIT, FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, type Plan } from "@/lib/billing/plans";
 import { FoundingCounter } from "./FoundingCounter";
 import { PlanButton } from "./PlanButton";
-import { HOLDER_HOST_PRICE, MINT_ACCESS } from "@/lib/herera/config";
+import { HOLD_ACCESS } from "@/lib/herera/config";
 
 type Props = {
   signedIn: boolean;
@@ -91,8 +91,8 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
           </div>
         </div>
         <p className="mt-3 text-xs muted">
-          Hold a HER ERA? Host is ${HOLDER_HOST_PRICE}/month for as long as you hold. Mint one and get {MINT_ACCESS.host.days} days free.{" "}
-          <a className="link" href="#mint">How minting works</a>
+          Or hold {HOLD_ACCESS.host} HER ERA and Host is free, for as long as you hold it.{" "}
+          <a className="link" href="#mint">How holding works</a>
         </p>
         <div className="mt-auto pt-5 space-y-2">
           {foundingOpen && cta("founding", `Claim a founding spot · $${PRICE.founding}/mo`, true)}
@@ -112,7 +112,7 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
         <p className="text-sm muted mt-1">For hosts with sponsors who want receipts. One deal covers the year.</p>
         <List items={PRO} />
         <p className="mt-3 text-xs muted">
-          Or mint {MINT_ACCESS.pro.mints} HER ERA and get {MINT_ACCESS.pro.days} days of Pro free. <a className="link" href="#mint">How minting works</a>
+          Or hold {HOLD_ACCESS.pro} HER ERA and Pro is free, for as long as you hold them. <a className="link" href="#mint">How holding works</a>
         </p>
         <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS.pro}-day free trial`)}</div>
       </div>
