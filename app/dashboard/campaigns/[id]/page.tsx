@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { getUser } from "@/lib/supabase/server";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 import { CopyButton } from "@/components/CopyButton";
 
 export default async function CampaignPage({ params }: PageProps<"/dashboard/campaigns/[id]">) {
@@ -71,7 +72,7 @@ export default async function CampaignPage({ params }: PageProps<"/dashboard/cam
                   <td><Link className="hover:underline" href={profileHref(cl.x_username)}>@{cl.x_username}</Link></td>
                   <td className="font-mono text-xs break-all">{cl.wallet}</td>
                   <td className="muted capitalize">{cl.chain}</td>
-                  <td className="muted">{fmtDate(cl.created_at)}</td>
+                  <td className="muted"><LocalTime t={cl.created_at} /></td>
                 </tr>
               ))}
             </tbody>

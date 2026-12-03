@@ -1,6 +1,7 @@
 import { getUser } from "@/lib/supabase/server";
 import { PersonLink } from "@/components/PersonLink";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 
 export default async function Regulars({ searchParams }: PageProps<"/dashboard/regulars">) {
   const { supabase } = await getUser();
@@ -64,8 +65,8 @@ export default async function Regulars({ searchParams }: PageProps<"/dashboard/r
                   </td>
                   <td>{r.spaces_attended}</td>
                   <td>{fmtNum(r.total_reactions)}</td>
-                  <td className="muted">{fmtDate(r.first_seen)}</td>
-                  <td className="muted">{fmtDate(r.last_seen)}</td>
+                  <td className="muted"><LocalTime t={r.first_seen} /></td>
+                  <td className="muted"><LocalTime t={r.last_seen} /></td>
                 </tr>
               ))}
             </tbody>

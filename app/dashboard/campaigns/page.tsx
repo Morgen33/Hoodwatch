@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
 import { fmtDate, fmtNum } from "@/lib/format";
+import { LocalTime } from "@/components/LocalTime";
 
 function slugify(s: string) {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "wl";
@@ -90,7 +91,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
                   <td>{c.min_reactions}</td>
                   <td className="font-bold">{fmtNum((c.claims as unknown as { count: number }[])?.[0]?.count ?? 0)}</td>
                   <td>{c.is_open ? <span className="pill pill-live">● open</span> : <span className="pill">closed</span>}</td>
-                  <td className="muted">{fmtDate(c.created_at)}</td>
+                  <td className="muted"><LocalTime t={c.created_at} /></td>
                 </tr>
               ))}
             </tbody>

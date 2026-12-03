@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LocalTime } from "@/components/LocalTime";
 import { notFound } from "next/navigation";
 import { getPublicSpace, getPublicTimeline, liveSlice } from "@/lib/public-space";
 import { LiveTick } from "@/components/LiveTick";
@@ -41,7 +42,6 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
   const a = analytics as Analytics | null;
 
-  const date = new Date(s.started_at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   const maxE = s.emojis[0]?.n ?? 1;
 
   return (
@@ -54,7 +54,7 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
             {s.live
               ? <span className="pill pill-live">● live now</span>
               : <span className="pill">final results</span>}
-            <span className="text-sm muted">{date}</span>
+            <span className="text-sm muted"><LocalTime t={s.started_at} fmt="day" /></span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">{s.title || "X Space"}</h1>
           <div className="flex items-center gap-2 text-sm">
