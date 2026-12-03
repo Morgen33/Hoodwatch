@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { SignInButton } from "@/components/SignInButton";
 import { getUser } from "@/lib/supabase/server";
-import { foundingSpotsLeft } from "@/lib/billing/stripe";
 import { PricingCards } from "@/components/billing/PricingCards";
-import { FOUNDING_LIMIT, FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
+import { FREE_SPACE_LIMIT, TRIAL_DAYS } from "@/lib/billing/plans";
 import { Wordmark } from "@/components/Wordmark";
 import { MintSection } from "@/components/herera/MintSection";
 import { mintedCount } from "@/lib/herera/chain";
@@ -42,10 +41,6 @@ const FAQ: [string, React.ReactNode][] = [
     `You drop to Free. Nothing gets deleted: you can still track Spaces live and see your last ${FREE_SPACE_LIMIT}, and everything else comes back the moment you pick a plan again.`,
   ],
   [
-    "How does the founding price work?",
-    `The first ${FOUNDING_LIMIT} hosts to subscribe get Host for $${PRICE.founding}/month instead of $${PRICE.host}, for as long as they stay subscribed. It's our thank-you for showing up early. If you cancel, the spot is gone, and once all ${FOUNDING_LIMIT} are claimed it's closed for good.`,
-  ],
-  [
     "How does holding HER ERA unlock Tapped In?",
     <>Mint or buy a <a className="link" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">HER ERA</a>, then link that wallet in Plan &amp; billing by signing a free message. Hold {HOLD_ACCESS.host} and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as they stay in your wallet. If you sell or move them, the access goes with them. Each token can only unlock one account at a time.</>,
   ],
@@ -68,7 +63,7 @@ const FAQ: [string, React.ReactNode][] = [
 ];
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const [{ user }, foundingLeft, sp, minted] = await Promise.all([getUser(), foundingSpotsLeft(), searchParams, mintedCount()]);
+  const [{ user }, sp, minted] = await Promise.all([getUser(), searchParams, mintedCount()]);
   const signedIn = !!user;
 
   return (
@@ -199,7 +194,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             Or skip the card: hold {HOLD_ACCESS.host} HER ERA and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as you hold them.
           </p>
           <div className="mt-10">
-            <PricingCards signedIn={signedIn} foundingLeft={foundingLeft} />
+            <PricingCards signedIn={signedIn} />
           </div>
         </div>
       </section>

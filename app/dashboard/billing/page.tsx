@@ -1,6 +1,6 @@
 import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
-import { foundingSpotsLeft, getStripe } from "@/lib/billing/stripe";
+import { getStripe } from "@/lib/billing/stripe";
 import { syncSubscription } from "@/lib/billing/sync";
 import { LIVE_STATUSES as LIVE, PLAN_NAME, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
 import { PricingCards } from "@/components/billing/PricingCards";
@@ -16,7 +16,6 @@ const NOTES: Record<string, string> = {
   success: "You're in. Your trial has started, and nothing is charged until it ends.",
   canceled: "No problem, nothing was charged. Your plan didn't change.",
   already: "You already have a plan. Use Manage subscription to switch plans or cancel.",
-  founding_full: "All 25 founding spots just got taken. Host is still available at the regular price.",
   not_configured: "Payments aren't switched on yet. Check back soon.",
   error: "Stripe didn't take that. Nothing was charged. Try again in a minute.",
 };
@@ -48,9 +47,9 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
     await refreshHolder(user.id).catch((e) => console.error("holder refresh failed", e instanceof Error ? e.message : e));
   }
 
-  const [e, foundingLeft] = await Promise.all([getEntitlement(), foundingSpotsLeft()]);
+  const e = await getEntitlement();
   const note = checkout ? NOTES[checkout] : sp.portal === "none" ? "You don't have a subscription to manage yet." : sp.portal === "error" ? "Couldn't open the billing portal. Try again in a minute." : null;
-  const price = e.founding ? PRICE.founding : e.paidPlan === "pro" ? PRICE.pro : PRICE.host;
+  const price = e.paidPlan === "pro" ? PRICE.pro : PRICE.host;
   const holderOnly = !!e.holderAccess && !LIVE.includes(e.status ?? "") && !e.comped;
 
   return (
@@ -68,7 +67,6 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
           <div className="label">Your plan</div>
           <div className="mt-1 font-display text-3xl">
             {PLAN_NAME[e.billedPlan]}
-            {e.founding && <span className="pill pill-live ml-2 align-middle">founding member</span>}
             {e.holderAccess && <span className="pill pill-live ml-2 align-middle">HER ERA</span>}
             {e.comped && <span className="pill ml-2 align-middle">on the house</span>}
           </div>
@@ -101,7 +99,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       {user && <HerEraPanel userId={user.id} holderAccess={e.holderAccess} />}
 
       {!LIVE.includes(e.status ?? "") && !e.comped && (
-        <PricingCards signedIn foundingLeft={foundingLeft} current={e.paidPlan} />
+        <PricingCards signedIn current={e.paidPlan} />
       )}
     </div>
   );

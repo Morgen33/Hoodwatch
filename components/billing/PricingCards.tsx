@@ -1,12 +1,10 @@
 import { SignInButton } from "@/components/SignInButton";
-import { FOUNDING_LIMIT, FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, type Plan } from "@/lib/billing/plans";
-import { FoundingCounter } from "./FoundingCounter";
+import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, type Plan } from "@/lib/billing/plans";
 import { PlanButton } from "./PlanButton";
 import { HOLD_ACCESS } from "@/lib/herera/config";
 
 type Props = {
   signedIn: boolean;
-  foundingLeft: number | null;
   /** The host's current paid plan, if any, to mark the card. */
   current?: Plan;
 };
@@ -43,9 +41,8 @@ function List({ items }: { items: string[] }) {
   );
 }
 
-export function PricingCards({ signedIn, foundingLeft, current }: Props) {
-  const foundingOpen = foundingLeft !== 0;
-  const cta = (plan: "host" | "pro" | "founding", label: string, primary?: boolean) =>
+export function PricingCards({ signedIn, current }: Props) {
+  const cta = (plan: "host" | "pro", label: string, primary?: boolean) =>
     signedIn ? (
       <PlanButton plan={plan} primary={primary}>{label}</PlanButton>
     ) : (
@@ -79,24 +76,12 @@ export function PricingCards({ signedIn, foundingLeft, current }: Props) {
         </div>
         <p className="text-sm muted mt-1">For anyone running Spaces regularly and giving stuff away.</p>
         <List items={HOST} />
-        <div
-          className="mt-5 rounded-xl p-3 text-sm space-y-2"
-          style={{ background: "color-mix(in srgb, var(--accent) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" }}
-        >
-          <div className="font-bold">
-            Founding price: ${PRICE.founding}/month, locked in for as long as you stay
-          </div>
-          <div className="muted">
-            <FoundingCounter initial={foundingLeft} total={FOUNDING_LIMIT} />. First {FOUNDING_LIMIT} hosts only.
-          </div>
-        </div>
         <p className="mt-3 text-xs muted">
           Or hold {HOLD_ACCESS.host} HER ERA and Host is free, for as long as you hold it.{" "}
           <a className="link" href="#mint">How holding works</a>
         </p>
-        <div className="mt-auto pt-5 space-y-2">
-          {foundingOpen && cta("founding", `Claim a founding spot · $${PRICE.founding}/mo`, true)}
-          {cta("host", foundingOpen ? `Or Host at $${PRICE.host}/mo` : `Start ${TRIAL_DAYS.host}-day free trial`, !foundingOpen)}
+        <div className="mt-auto pt-5">
+          {cta("host", `Start ${TRIAL_DAYS.host}-day free trial`, true)}
         </div>
       </div>
 
