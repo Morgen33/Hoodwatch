@@ -181,7 +181,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <SignInButton next="/dashboard/extension" label="Sign in and install" />
             )}
             <a className="btn w-full" href="/tappedin-extension.zip" download>Download the extension (.zip)</a>
-            <p className="text-xs muted">Chrome on a computer. The dashboard walks you through loading it and gives you your key.</p>
+            <p className="text-xs muted">v1.9.7, Chrome on a computer. The dashboard walks you through loading it and gives you your key.</p>
           </div>
         </div>
       </section>

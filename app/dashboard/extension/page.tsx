@@ -26,7 +26,7 @@ export default async function ExtensionPage() {
         <ol className="text-sm space-y-1.5 list-decimal pl-5">
           <li>
             <a className="btn btn-primary my-1" href="/tappedin-extension.zip" download>Download the extension</a>{" "}
-            <span className="muted">(Chrome Web Store listing coming soon)</span>
+            <span className="muted">(v1.9.7 · Chrome Web Store listing coming soon)</span>
           </li>
           <li>Double-click the zip to unzip it, and move the <code>extension</code> folder somewhere permanent (like Documents).</li>
           <li>Go to <code>chrome://extensions</code>, turn on <b>Developer mode</b>.</li>
