@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** Posts to our checkout route, which redirects to Stripe Checkout. */
-export function PlanButton({ plan, children, primary }: { plan: "host" | "pro" | "founding"; children: ReactNode; primary?: boolean }) {
+export function PlanButton({ plan, children, primary }: { plan: "host" | "pro"; children: ReactNode; primary?: boolean }) {
   return (
     <form action="/api/billing/checkout" method="post">
       <input type="hidden" name="plan" value={plan} />
