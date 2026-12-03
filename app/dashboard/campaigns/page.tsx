@@ -5,6 +5,7 @@ import { getUser } from "@/lib/supabase/server";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { LocalTime } from "@/components/LocalTime";
 import { lockedFor } from "@/components/billing/Gate";
+import { CHAIN_IDS, CHAINS, campaignChainText, isCampaignChain } from "@/lib/chains";
 
 function slugify(s: string) {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "wl";
@@ -33,7 +34,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
     const min = Math.max(1, Math.min(10000, parseInt(String(formData.get("min") ?? "1"), 10) || 1));
     const { data, error } = await supabase
       .from("claim_campaigns")
-      .insert({ host_id: user.id, title, slug: slugify(title), space_uuid: space || null, chain: ["solana", "ethereum", "any"].includes(chain) ? chain : "any", min_reactions: min })
+      .insert({ host_id: user.id, title, slug: slugify(title), space_uuid: space || null, chain: isCampaignChain(chain) ? chain : "any", min_reactions: min })
       .select("id")
       .single();
     if (error) redirect("/dashboard/campaigns?error=save");
@@ -46,7 +47,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
       <div>
         <h1 className="text-3xl font-black tracking-tight">Allowlists</h1>
         <p className="muted mt-1">
-          Turn reactions into a wallet list. Listeners sign in with X on your claim page — if they reacted enough, they drop a wallet.
+          Turn reactions into a wallet list. Listeners sign in with X on your claim page. If they reacted enough, they drop a wallet from any chain you allow.
         </p>
       </div>
 
@@ -71,10 +72,12 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
         <label className="space-y-1">
           <span className="label">Chain</span>
           <select name="chain" className="input" defaultValue="any">
-            <option value="any">Solana or Ethereum</option>
-            <option value="solana">Solana only</option>
-            <option value="ethereum">Ethereum only</option>
+            <option value="any">Any chain (we detect it)</option>
+            {CHAIN_IDS.map((c) => (
+              <option key={c} value={c}>{CHAINS[c].label} only</option>
+            ))}
           </select>
+          <span className="block text-xs muted">Any chain lets each person drop the wallet they actually use. Ethereum &amp; EVM covers Base, Arbitrum, Optimism, Polygon, Avalanche, BNB, ApeChain, Abstract and the rest.</span>
         </label>
         <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
           <button className="btn btn-primary">Create claim page</button>
@@ -90,7 +93,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/dashboard/
               {campaigns.map((c) => (
                 <tr key={c.id}>
                   <td><Link className="font-semibold hover:underline" href={`/dashboard/campaigns/${c.id}`}>{c.title}</Link></td>
-                  <td className="muted capitalize">{c.chain}</td>
+                  <td className="muted">{campaignChainText(c.chain)}</td>
                   <td>{c.min_reactions}</td>
                   <td className="font-bold">{fmtNum((c.claims as unknown as { count: number }[])?.[0]?.count ?? 0)}</td>
                   <td>{c.is_open ? <span className="pill pill-live">● open</span> : <span className="pill">closed</span>}</td>

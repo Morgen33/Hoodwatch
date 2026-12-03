@@ -1,6 +1,7 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
 import { apiLocked } from "@/lib/billing/api";
+import { chainLabel } from "@/lib/chains";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/export/campaign/[id]">) {
   const { id } = await ctx.params;
@@ -12,7 +13,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/export/campaign
   const { data: c } = await supabase.from("claim_campaigns").select("slug").eq("id", id).maybeSingle();
   if (!c) return new Response("Not found", { status: 404 });
 
-  const rows: unknown[][] = [["wallet", "chain", "x_username", "x_user_id", "claimed_at"]];
+  const rows: unknown[][] = [["wallet", "chain", "chain_name", "x_username", "x_user_id", "claimed_at"]];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from("claims")
@@ -22,7 +23,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/export/campaign
       .order("id")
       .range(from, from + 999);
     if (error) return new Response(error.message, { status: 500 });
-    for (const r of data) rows.push([r.wallet, r.chain, r.x_username, r.x_user_id, r.created_at]);
+    for (const r of data) rows.push([r.wallet, r.chain, chainLabel(r.chain), r.x_username, r.x_user_id, r.created_at]);
     if (data.length < 1000) break;
   }
   return new Response(toCSV(rows), {
