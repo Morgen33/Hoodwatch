@@ -13,7 +13,7 @@ create table if not exists public.subscriptions (
   plan                    text not null default 'host' check (plan in ('host', 'pro')),
   status                  text not null default 'incomplete', -- Stripe status: trialing, active, past_due, canceled, unpaid, incomplete, ...
   price_id                text,
-  founding                boolean not null default false,       -- has the founding-member discount ($7/mo for life)
+  founding                boolean not null default false,       -- has the founding-member discount ($5/mo for life)
   comped                  boolean not null default false,       -- set by hand for free accounts (you, friends); counts as Pro
   trial_end               timestamptz,
   current_period_end      timestamptz,

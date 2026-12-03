@@ -19,7 +19,7 @@ export const LOOKUP_KEY: Record<PaidPlan, string> = {
   pro: "tappedin_pro_monthly",
 };
 
-export const FOUNDING_COUPON = process.env.STRIPE_FOUNDING_COUPON || "TAPPEDIN_FOUNDING";
+export const FOUNDING_COUPON = process.env.STRIPE_FOUNDING_COUPON || "TAPPEDIN_FOUNDING_5";
 
 const priceCache = new Map<PaidPlan, string>();
 
