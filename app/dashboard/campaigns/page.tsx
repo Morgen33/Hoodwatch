@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { LocalTime } from "@/components/LocalTime";
+import { lockedFor } from "@/components/billing/Gate";
 
 function slugify(s: string) {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "wl";
@@ -11,6 +12,8 @@ function slugify(s: string) {
 }
 
 export default async function Campaigns({ searchParams }: PageProps<"/dashboard/campaigns">) {
+  const locked = await lockedFor("allowlists");
+  if (locked) return locked;
   const { supabase } = await getUser();
   const { space: preselect, error } = await searchParams;
 

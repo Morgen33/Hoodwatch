@@ -5,6 +5,7 @@ import { audienceBySpace, cohorts, fetchReactions, people, pctOf, type Person, t
 import { LocalTime } from "@/components/LocalTime";
 import { CopyButton } from "@/components/CopyButton";
 import { PersonLink } from "@/components/PersonLink";
+import { lockedFor } from "@/components/billing/Gate";
 
 export const metadata = { title: "Community — Tapped In" };
 
@@ -12,6 +13,8 @@ const NEW = "#5f86e6";
 const BACK = "#c6ff3d";
 
 export default async function Community() {
+  const locked = await lockedFor("community");
+  if (locked) return locked;
   const { supabase } = await getUser();
   const { data } = await supabase.from("spaces").select("id, space_id, title, started_at").order("started_at", { ascending: false }).limit(200);
   const spaces = ((data ?? []) as SpaceLite[]).slice().reverse(); // oldest → newest
