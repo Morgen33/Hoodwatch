@@ -41,7 +41,7 @@ revoke all on public.space_participants from anon;
 grant select, delete on public.space_participants to authenticated;
 
 -- 2) Ingest function for the extension, authorized by the same per-host key as ingest_events.
---    The key is matched against profiles.ingest_token_hash as a SHA-256 hash (bytea, hex or base64).
+--    The key is matched the same way as ingest_events: SHA-256 hex via extensions.digest, against profiles.ingest_token_hash (text).
 --    It only writes to a Space that already exists for that host (ingest_events creates it first).
 do $$
 begin
@@ -57,33 +57,25 @@ begin
       set search_path = public
       as $body$
       declare
-        v_type  text;
         v_host  uuid;
         v_space uuid;
-        v_hash  bytea;
         v_n     integer := 0;
       begin
+        -- Same key check as ingest_events: SHA-256 hex via extensions.digest, stored on profiles.ingest_token_hash (text).
         if p_token is null or char_length(p_token) < 8 or char_length(p_token) > 200 then
-          raise exception 'participants: token not recognized';
+          raise exception 'invalid token';
         end if;
-        if p_space_id is null or p_space_id !~ '^[A-Za-z0-9]{1,40}$' then
-          raise exception 'participants: bad space id';
+        if p_space_id is null or p_space_id !~ '^[A-Za-z0-9_-]{5,40}$' then
+          raise exception 'bad space id';
         end if;
         if p_participants is null or jsonb_typeof(p_participants) <> 'array' then
           return 0;
         end if;
 
-        v_hash := sha256(convert_to(p_token, 'UTF8'));
-        select data_type into v_type from information_schema.columns
-          where table_schema = 'public' and table_name = 'profiles' and column_name = 'ingest_token_hash';
-        if v_type = 'bytea' then
-          execute 'select id from public.profiles where ingest_token_hash = $1 limit 1' into v_host using v_hash;
-        else
-          execute 'select id from public.profiles where ingest_token_hash in ($1, $2, $3) limit 1'
-            into v_host using encode(v_hash, 'hex'), encode(v_hash, 'base64'), '\x' || encode(v_hash, 'hex');
-        end if;
+        select id into v_host from public.profiles
+         where ingest_token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex');
         if v_host is null then
-          raise exception 'participants: token not recognized';
+          raise exception 'invalid token';
         end if;
 
         select id into v_space from public.spaces where host_id = v_host and space_id = p_space_id limit 1;
