@@ -386,3 +386,20 @@ export function parseIds(v: string | string[] | undefined, max = 50): string[] {
 }
 
 export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+/** Dense buckets from per-minute counts (the public timeline only has counts, no names or emoji). */
+export function rebin(points: { t: number; n: number }[], bucketSecs: number): Bucket[] {
+  if (!points.length) return [];
+  const step = bucketSecs * 1000;
+  const acc = new Map<number, number>();
+  for (const p of points) {
+    const k = Math.floor(p.t / step) * step;
+    acc.set(k, (acc.get(k) || 0) + p.n);
+  }
+  const keys = [...acc.keys()];
+  const t0 = Math.min(...keys);
+  const t1 = Math.max(...keys);
+  const out: Bucket[] = [];
+  for (let t = t0; t <= t1; t += step) out.push({ t, n: acc.get(t) || 0, unique: 0, emojis: [], people: [] });
+  return out;
+}

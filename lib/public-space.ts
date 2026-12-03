@@ -32,3 +32,30 @@ export const getPublicSpace = cache(async (slug: string): Promise<PublicSpace | 
     leaderboard: mergeLeaderboard(space.leaderboard ?? []),
   };
 });
+
+/**
+ * Reactions per minute for a public Space, from the read-only public_space_timeline function.
+ * Returns null if that function isn't installed yet, so the page simply leaves the timeline out.
+ */
+export const getPublicTimeline = cache(async (slug: string): Promise<{ t: number; n: number }[] | null> => {
+  if (!/^[a-f0-9]{6,32}$/.test(slug)) return null;
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+  const { data, error } = await sb.rpc("public_space_timeline", { p_slug: slug });
+  if (error || !Array.isArray(data)) return null;
+  return (data as { t: string; n: number }[]).map((r) => ({ t: +new Date(r.t), n: Number(r.n) || 0 }));
+});
+
+/** The small, public-safe slice the live tick and embeds poll for. */
+export function liveSlice(s: PublicSpace, top = 5) {
+  return {
+    live: s.live,
+    title: s.title,
+    total: s.total,
+    unique: s.unique,
+    peak_listeners: s.peak_listeners,
+    last_activity: s.last_activity,
+    emojis: s.emojis.slice(0, 6).map((e) => ({ emoji: e.emoji, n: e.n })),
+    top: s.leaderboard.slice(0, top).map((u) => ({ username: u.username, display_name: u.display_name, total: u.total })),
+  };
+}
+export type LiveSlice = ReturnType<typeof liveSlice>;

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** Where a reactor's name links: their Tapped In supporter profile. */
-export const PROFILES = false;
+export const PROFILES = true;
 export const profileHref = (user: string) => (PROFILES ? `/dashboard/supporters/${encodeURIComponent(user)}` : `https://x.com/${user}`);
 
 export function PersonLink({ user, name, className = "hover:underline" }: { user: string; name?: string | null; className?: string }) {
