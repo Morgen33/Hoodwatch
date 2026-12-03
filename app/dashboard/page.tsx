@@ -7,6 +7,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { findEmptySpaces } from "@/lib/empty-spaces";
 import { RemoveEmptyButton } from "./RemoveEmptyButton";
+import { can } from "@/lib/billing/entitlements";
+import { FREE_SPACE_LIMIT } from "@/lib/billing/plans";
 
 const LIST_LIMIT = 100;
 
@@ -29,13 +31,15 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
   const showAll = sp.all === "1";
   const removed = typeof sp.removed === "string" ? Number(sp.removed) : null;
   const cleanupError = typeof sp.cleanup_error === "string" ? sp.cleanup_error : null;
+  // Free plan: the latest few Spaces only. Everything stays in the database and comes back on upgrade.
+  const fullHistory = await can("history");
 
   const [{ data: spaces }, { data: profile }, { count: regularsCount }, t, empty] = await Promise.all([
     supabase
       .from("spaces")
       .select("id, space_id, title, started_at, ended_at, last_activity_at, peak_listeners, total_reactions")
       .order("started_at", { ascending: false })
-      .limit(showAll ? 1000 : LIST_LIMIT),
+      .limit(!fullHistory ? FREE_SPACE_LIMIT : showAll ? 1000 : LIST_LIMIT),
     supabase.from("profiles").select("ingest_token_hash").eq("id", user!.id).single(),
     supabase.from("regulars").select("*", { count: "exact", head: true }),
     totals(supabase),
@@ -124,7 +128,13 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
               ))}
             </tbody>
           </table>
-          {t.spaceCount > spaces.length && (
+          {!fullHistory && t.spaceCount > spaces.length && (
+            <div className="p-3 text-sm muted">
+              Free shows your latest {FREE_SPACE_LIMIT} Spaces. The other {fmtNum(t.spaceCount - spaces.length)} are saved and waiting.{" "}
+              <Link className="link" href="/dashboard/billing">Unlock your full history</Link>
+            </div>
+          )}
+          {fullHistory && t.spaceCount > spaces.length && (
             <div className="p-3 text-sm muted">Showing the latest {fmtNum(spaces.length)} of {fmtNum(t.spaceCount)} Spaces. <a className="link" href="?all=1">Show all</a></div>
           )}
         </div>

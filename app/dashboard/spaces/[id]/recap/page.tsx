@@ -4,10 +4,13 @@ import { headers } from "next/headers";
 import { fmtNum } from "@/lib/format";
 import { fmtDuration, loadRecap } from "@/lib/recap";
 import { RecapPack } from "./RecapPack";
+import { lockedFor } from "@/components/billing/Gate";
 
 export const metadata = { title: "Recap pack — Tapped In" };
 
 export default async function RecapPage({ params }: PageProps<"/dashboard/spaces/[id]/recap">) {
+  const locked = await lockedFor("recap");
+  if (locked) return locked;
   const { id } = await params;
   const r = await loadRecap(id);
   if (!r) notFound();
