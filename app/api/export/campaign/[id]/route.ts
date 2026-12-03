@@ -1,10 +1,13 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
+import { apiLocked } from "@/lib/billing/api";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/export/campaign/[id]">) {
   const { id } = await ctx.params;
   const { supabase, user } = await getUser();
   if (!user) return new Response("Sign in first", { status: 401 });
+  const locked = await apiLocked("allowlists");
+  if (locked) return locked;
 
   const { data: c } = await supabase.from("claim_campaigns").select("slug").eq("id", id).maybeSingle();
   if (!c) return new Response("Not found", { status: 404 });

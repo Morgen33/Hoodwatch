@@ -1,9 +1,12 @@
 import { getUser } from "@/lib/supabase/server";
 import { toCSV } from "@/lib/format";
+import { apiLocked } from "@/lib/billing/api";
 
 export async function GET() {
   const { supabase, user } = await getUser();
   if (!user) return new Response("Sign in first", { status: 401 });
+  const locked = await apiLocked("regulars");
+  if (locked) return locked;
 
   const rows: unknown[][] = [["username", "display_name", "x_user_id", "spaces_attended", "total_reactions", "first_seen", "last_seen"]];
   for (let from = 0; ; from += 1000) {
