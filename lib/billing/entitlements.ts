@@ -2,6 +2,8 @@ import { cache } from "react";
 import { getUser } from "@/lib/supabase/server";
 import { LIVE_STATUSES, planAllows, type Feature, type Plan } from "./plans";
 
+const RANK: Record<Plan, number> = { free: 0, host: 1, pro: 2 };
+
 export type Entitlement = {
   /** The plan whose features this host gets right now. */
   plan: Plan;
@@ -16,6 +18,10 @@ export type Entitlement = {
   customerId: string | null;
   /** Whole days left in a free trial, or null when not trialing. */
   trialDaysLeft: number | null;
+  /** Free access unlocked by minting HER ERA, while it lasts. */
+  mintAccess: { plan: Exclude<Plan, "free">; until: string } | null;
+  /** Holds a HER ERA (gets the holder price on Host). */
+  holder: boolean;
   /** False until billing is fully set up (keys + webhook secret + service key). While false, everyone gets everything. */
   enforced: boolean;
 };
@@ -51,17 +57,21 @@ export const getEntitlement = cache(async (): Promise<Entitlement> => {
     comped: false,
     customerId: null,
     trialDaysLeft: null,
+    mintAccess: null,
+    holder: false,
     enforced: paywallEnforced(),
   };
   if (!user) return base;
 
-  const [{ data: sub, error }, { data: profile }] = await Promise.all([
+  const [{ data: sub, error }, { data: profile }, { data: acc }] = await Promise.all([
     supabase
       .from("subscriptions")
       .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, comped, stripe_customer_id")
       .eq("user_id", user.id)
       .maybeSingle(),
     supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle(),
+    // Missing table (migration not run yet) just comes back as an error and is ignored.
+    supabase.from("her_era_access").select("access_plan, access_until, holder").eq("user_id", user.id).maybeSingle(),
   ]);
 
   // Billing table not installed yet (migration not run): don't gate anything.
@@ -69,7 +79,12 @@ export const getEntitlement = cache(async (): Promise<Entitlement> => {
 
   const comped = !!sub?.comped || (!!profile?.x_handle && compHandles().includes(String(profile.x_handle).toLowerCase()));
   const live = !!sub && LIVE_STATUSES.includes(sub.status);
-  const billedPlan: Plan = comped ? "pro" : live ? (sub!.plan as Plan) : "free";
+  const paid: Plan = comped ? "pro" : live ? (sub!.plan as Plan) : "free";
+  const mintAccess =
+    acc?.access_until && acc.access_plan && +new Date(acc.access_until) > Date.now()
+      ? { plan: acc.access_plan as Exclude<Plan, "free">, until: acc.access_until as string }
+      : null;
+  const billedPlan: Plan = mintAccess && RANK[mintAccess.plan] > RANK[paid] ? mintAccess.plan : paid;
 
   return {
     ...base,
@@ -82,8 +97,10 @@ export const getEntitlement = cache(async (): Promise<Entitlement> => {
     founding: !!sub?.founding,
     comped,
     customerId: sub?.stripe_customer_id ?? null,
+    mintAccess,
+    holder: !!acc?.holder,
     trialDaysLeft:
-      sub?.status === "trialing" && sub.trial_end ? Math.max(0, Math.ceil((+new Date(sub.trial_end) - Date.now()) / 86_400_000)) : null,
+      !mintAccess && sub?.status === "trialing" && sub.trial_end ? Math.max(0, Math.ceil((+new Date(sub.trial_end) - Date.now()) / 86_400_000)) : null,
   };
 });
 
