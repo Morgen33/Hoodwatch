@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPublicSpace } from "@/lib/public-space";
+import { getPublicSpace, getPublicTimeline, liveSlice } from "@/lib/public-space";
+import { LiveTick } from "@/components/LiveTick";
+import { EmbedCode } from "@/components/EmbedCode";
+import { PeakTimeline } from "@/components/PeakTimeline";
+import { findPeaks, pickBucketSecs, rebin } from "@/lib/stats";
+import { headers } from "next/headers";
 import { fmtNum } from "@/lib/format";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { PublicLeaderboard } from "./PublicLeaderboard";
@@ -26,8 +31,14 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
   const s = await getPublicSpace(slug);
   if (!s) notFound();
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
-  const { data: sid } = await sb.rpc("public_space_id", { p_slug: slug });
+  const [{ data: sid }, minutes] = await Promise.all([sb.rpc("public_space_id", { p_slug: slug }), getPublicTimeline(slug)]);
   const { data: analytics } = sid ? await sb.rpc("space_analytics", { p_space: sid }) : { data: null };
+  const span = minutes?.length ? minutes[minutes.length - 1].t - minutes[0].t : 0;
+  const bucketSecs = pickBucketSecs(span);
+  const buckets = minutes ? rebin(minutes, bucketSecs) : [];
+  const peaks = findPeaks(buckets, 3);
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
   const a = analytics as Analytics | null;
 
   const date = new Date(s.started_at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
@@ -35,7 +46,7 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
 
   return (
     <main className="flex-1">
-      {s.live && <AutoRefresh seconds={15} />}
+      {s.live && <AutoRefresh seconds={30} />}
       <div className="mx-auto max-w-3xl px-4 sm:px-5 py-10 space-y-6">
         <header className="space-y-3">
           <Link href="/" className="text-sm font-black">tapped<span style={{ color: "var(--accent)" }}>in</span></Link>
@@ -68,6 +79,12 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
           <div className="card"><div className="label">Peak listeners</div><div className="stat">{fmtNum(s.peak_listeners)}</div></div>
         </div>
 
+        {s.live && <LiveTick slug={slug} initial={liveSlice(s)} />}
+
+        {buckets.length > 1 && (
+          <PeakTimeline buckets={buckets} bucketSecs={bucketSecs} peaks={peaks} details={false} title={s.live ? "Reactions so far" : "Peak moments"} />
+        )}
+
         {a && <InsightGrid a={a} total={s.total} unique={s.unique} />}
         {a && <OnStage a={a} />}
 
@@ -88,6 +105,11 @@ export default async function PublicSpacePage({ params }: PageProps<"/s/[slug]">
         )}
 
         <PublicLeaderboard rows={s.leaderboard} />
+
+        <details className="card text-sm">
+          <summary className="cursor-pointer font-semibold">Embed this leaderboard</summary>
+          <div className="mt-3"><EmbedCode origin={origin} slug={slug} /></div>
+        </details>
 
         <footer className="pt-4 text-center text-sm muted">
           Leaderboard by <Link className="link" href="/">Tapped In</Link> — see who&apos;s really in your Space.

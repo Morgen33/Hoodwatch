@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PersonLink } from "@/components/PersonLink";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
@@ -9,6 +10,7 @@ import { bucketize, fetchReactions, findPeaks, pickBucketSecs } from "@/lib/stat
 import { GiveawayPanel } from "./GiveawayPanel";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { CopyButton } from "@/components/CopyButton";
+import { EmbedCode } from "@/components/EmbedCode";
 import { isLive } from "@/lib/live";
 import { headers } from "next/headers";
 import { InsightGrid, OnStage, HostLine, type Analytics } from "@/components/SpaceInsights";
@@ -46,7 +48,8 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
   const peaks = findPeaks(buckets, 5);
   const occupancy = (s?.occupancy ?? []).map((o) => ({ t: +new Date(o.t), n: o.n }));
   const h = await headers();
-  const shareUrl = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}/s/${space.share_slug}`;
+  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const shareUrl = `${origin}/s/${space.share_slug}`;
 
   async function toggleShare() {
     "use server";
@@ -87,7 +90,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
         </div>
         <div className="flex flex-wrap gap-2">
           <a className="btn" href={`/api/export/space/${id}`}>Export CSV</a>
-          <a className="btn" href={`/api/recap/${id}`} target="_blank" rel="noreferrer">Recap card</a>
+          <Link className="btn" href={`/dashboard/spaces/${id}/recap`}>Recap pack</Link>
           <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
           <Link className="btn" href={`/dashboard/compare?ids=${id}`}>Compare</Link>
           <Link className="btn btn-primary" href={`/dashboard/campaigns?space=${id}`}>Make allowlist</Link>
@@ -110,8 +113,11 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
               <a className="btn btn-primary" href={shareUrl} target="_blank" rel="noreferrer">Open</a>
             </div>
             <p className="text-xs muted">
-              Anyone with the link sees the leaderboard and emoji totals — live during the Space, final results after. Post it when you wrap up.
+              Anyone with the link sees the leaderboard, emoji totals and a reactions-per-minute timeline (no names on the timeline) — live during the Space, final results after. Post it when you wrap up.
             </p>
+            <div className="pt-2 border-t" style={{ borderColor: "var(--line)" }}>
+              <EmbedCode origin={origin} slug={space.share_slug!} />
+            </div>
           </>
         ) : (
           <p className="text-xs muted">Only you can see this Space&apos;s stats. Make it public to get a shareable link.</p>
@@ -136,7 +142,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
       {a && <InsightGrid a={a} total={s.total} unique={s.unique} />}
       {a && <OnStage a={a} />}
 
-      <PeakTimeline buckets={buckets} occupancy={occupancy} bucketSecs={bucketSecs} peaks={peaks} />
+      <PeakTimeline buckets={buckets} occupancy={occupancy} bucketSecs={bucketSecs} peaks={peaks} profileBase="/dashboard/supporters/" />
       {rx.truncated && <p className="text-xs muted -mt-4">Timeline uses the first 200,000 reactions of this Space.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
@@ -152,9 +158,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
                   <tr key={u.username}>
                     <td className="muted">{i + 1}</td>
                     <td>
-                      <a className="hover:underline" href={`https://x.com/${u.username}`} target="_blank" rel="noreferrer">
-                        <span className="font-semibold">{u.display_name || u.username}</span> <span className="muted">@{u.username}</span>
-                      </a>
+                      <PersonLink user={u.username} name={u.display_name} />
                     </td>
                     <td className="font-bold">{fmtNum(u.total)}</td>
                     <td>
