@@ -20,6 +20,12 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
   // Otherwise the no-card trial would cancel itself when it ends, even though nothing is ever due.
   const freeForever = await hasFreeForeverDiscount(stripe, sub);
   if (sub.status === "trialing" && freeForever) {
+    // Ending the trial with "now" would otherwise follow the checkout trial setting
+    // (cancel if there's no card), even though the coupon means nothing is due.
+    // Switch that setting first so the $0 invoice simply pays itself and the plan stays active.
+    await stripe.subscriptions.update(sub.id, {
+      trial_settings: { end_behavior: { missing_payment_method: "create_invoice" } },
+    });
     await stripe.subscriptions.update(sub.id, { trial_end: "now", proration_behavior: "none" });
     sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
   }
