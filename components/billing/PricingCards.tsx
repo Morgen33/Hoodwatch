@@ -7,7 +7,7 @@ type Props = {
   signedIn: boolean;
   /** The host's current paid plan, if any, to mark the card. */
   current?: Plan;
-  /** Prefills the promo field, e.g. from ?promo=TAPPEDINFREE. */
+  /** A code from a ?promo= link. Codes are redeemed on the billing page, so this just points there. */
   promo?: string;
 };
 
@@ -47,12 +47,25 @@ function List({ items }: { items: string[] }) {
 export function PricingCards({ signedIn, current, promo }: Props) {
   const cta = (plan: "host" | "pro", label: string, primary?: boolean) =>
     signedIn ? (
-      <PlanButton plan={plan} primary={primary} defaultPromo={promo}>{label}</PlanButton>
+      <PlanButton plan={plan} primary={primary}>{label}</PlanButton>
     ) : (
       <SignInButton next="/dashboard/billing" label={label} />
     );
 
+  const codeHref = `/dashboard/billing${promo ? `?promo=${encodeURIComponent(promo)}` : ""}#code`;
+
   return (
+    <div className="space-y-4">
+    {promo && (
+      <div className="card text-sm flex flex-wrap items-center gap-3">
+        <span>You have a code: <b className="font-mono">{promo}</b>. It picks the plan for you, so skip the buttons below.</span>
+        {signedIn ? (
+          <a className="btn btn-primary ml-auto" href={codeHref}>Use my code</a>
+        ) : (
+          <span className="ml-auto"><SignInButton next={codeHref} label="Sign in with X to use it" /></span>
+        )}
+      </div>
+    )}
     <div className="grid gap-4 lg:grid-cols-3 items-stretch">
       <div className="card flex flex-col">
         <div className="label">Free</div>
@@ -104,6 +117,7 @@ export function PricingCards({ signedIn, current, promo }: Props) {
         </p>
         <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS.pro}-day free trial`)}</div>
       </div>
+    </div>
     </div>
   );
 }

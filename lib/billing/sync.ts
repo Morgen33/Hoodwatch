@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FOUNDING_COUPON, planFromPrice } from "./stripe";
+import { isFreeForever } from "./codes";
 
 const iso = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString() : null);
 const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : x?.id ?? null);
@@ -13,7 +14,14 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
   const admin = createAdminClient();
   if (!admin) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set");
 
-  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
+  let sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
+
+  // A free-forever code typed on Stripe's page during a trial: end the trial now so the plan is simply active at $0.
+  // Otherwise the no-card trial would cancel itself when it ends, even though nothing is ever due.
+  if (sub.status === "trialing" && (await hasFreeForeverDiscount(stripe, sub))) {
+    await stripe.subscriptions.update(sub.id, { trial_end: "now", proration_behavior: "none" });
+    sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
+  }
   const customerId = idOf(sub.customer);
 
   let userId = userIdHint || sub.metadata?.user_id || null;
@@ -63,4 +71,15 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
   const { error } = await admin.from("subscriptions").upsert(row, { onConflict: "user_id" });
   if (error) throw new Error(`Supabase upsert failed: ${error.message}`);
   return { ok: true as const, row };
+}
+
+async function hasFreeForeverDiscount(stripe: Stripe, sub: Stripe.Subscription) {
+  for (const d of sub.discounts ?? []) {
+    if (typeof d === "string") continue;
+    const raw = d.source?.coupon;
+    if (!raw) continue;
+    const coupon = typeof raw === "string" ? await stripe.coupons.retrieve(raw).catch(() => null) : raw;
+    if (coupon && isFreeForever(coupon)) return true;
+  }
+  return false;
 }

@@ -1,17 +1,24 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { findActivePromotionCode, getStripe, isFreeForeverCoupon, priceIdFor } from "@/lib/billing/stripe";
+import { getStripe, priceIdFor } from "@/lib/billing/stripe";
+import { ensureCustomer } from "@/lib/billing/customer";
 import { LIVE_STATUSES, TRIAL_DAYS, type PaidPlan } from "@/lib/billing/plans";
 
-// Starts Stripe Checkout for Host or Pro. Form POST from the pricing cards / billing page.
+// The "Pay" path: Stripe Checkout for Host or Pro, with a free trial the first time.
+// Codes have their own path (/api/billing/redeem), but anyone who types a code on Stripe's page still gets it:
+// payment_method_collection "if_required" means Checkout only asks for a card when something is actually due,
+// so a 100%-off code needs no card. The same setting means trials start without a card; if none is added before
+// the trial ends, the subscription cancels and they drop back to Free (nothing is ever charged without a card).
 export async function POST(req: Request) {
   const origin = new URL(req.url).origin;
   const back = (q: string) => NextResponse.redirect(`${origin}/dashboard/billing?${q}`, 303);
   const form = await req.formData().catch(() => null);
-  const choice = String(form?.get("plan") ?? "host");
-  const plan: PaidPlan = choice === "pro" ? "pro" : "host";
+  const plan: PaidPlan = String(form?.get("plan") ?? "host") === "pro" ? "pro" : "host";
+
+  // Old pages posted a code with the plan. Send it down the code path so it's checked properly first.
   const promoText = String(form?.get("promo") ?? "").trim();
+  // 307 keeps it a POST with the same form body.
+  if (promoText) return NextResponse.redirect(`${origin}/api/billing/redeem`, 307);
 
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.redirect(`${origin}/?signin=1#pricing`, 303);
@@ -21,78 +28,40 @@ export async function POST(req: Request) {
 
   const { data: sub } = await supabase
     .from("subscriptions")
-    .select("stripe_customer_id, stripe_subscription_id, status")
+    .select("stripe_customer_id, stripe_subscription_id, status, comped")
     .eq("user_id", user.id)
     .maybeSingle();
 
+  if (sub?.comped) return back("checkout=already");
   // Already paying or trialing: plan changes and cancellations happen in the customer portal.
   if (sub?.stripe_subscription_id && LIVE_STATUSES.includes(sub.status)) return back("checkout=already");
 
   try {
-    // One Stripe customer per host, tagged with their Supabase user id.
-    let customerId = sub?.stripe_customer_id ?? null;
-    if (!customerId) {
-      const { data: profile } = await supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle();
-      const found = await stripe.customers.search({ query: `metadata['user_id']:'${user.id}'`, limit: 1 }).catch(() => null);
-      customerId =
-        found?.data[0]?.id ??
-        (
-          await stripe.customers.create({
-            email: user.email || undefined,
-            name: profile?.x_handle ? `@${profile.x_handle}` : undefined,
-            metadata: { user_id: user.id, x_handle: profile?.x_handle ?? "" },
-          })
-        ).id;
-      const admin = createAdminClient();
-      if (admin) {
-        await admin
-          .from("subscriptions")
-          .upsert({ user_id: user.id, stripe_customer_id: customerId, plan, status: "incomplete" }, { onConflict: "user_id" });
-      }
-    }
-
-    // Promo codes that cover the whole price have to be attached when the session is created.
-    // Typing them into Checkout's own box later still leaves the card form up.
-    // payment_method_collection: if_required is only safe then — using it on every
-    // session would also skip the card for regular paid trials.
-    let promotionCodeId: string | undefined;
-    let freeForever = false;
-    if (promoText) {
-      const foundPromo = await findActivePromotionCode(stripe, promoText);
-      if (!foundPromo) return back("checkout=bad_code");
-      promotionCodeId = foundPromo.promo.id;
-      freeForever = isFreeForeverCoupon(foundPromo.coupon);
-    }
-
+    const customerId = await ensureCustomer(stripe, supabase, user, sub?.stripe_customer_id, plan);
     // One free trial per host: anyone who has had a subscription before goes straight to paid.
-    // A 100%-off-forever code skips the trial so the plan is active immediately and nothing is due later.
-    const hadTrial = !!sub?.stripe_subscription_id;
-    const useTrial = !hadTrial && !freeForever;
+    const useTrial = !sub?.stripe_subscription_id;
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
       client_reference_id: user.id,
       line_items: [{ price: await priceIdFor(stripe, plan), quantity: 1 }],
-      ...(promotionCodeId
-        ? {
-            discounts: [{ promotion_code: promotionCodeId }],
-            ...(freeForever ? { payment_method_collection: "if_required" as const } : {}),
-          }
-        : { allow_promotion_codes: true }),
+      allow_promotion_codes: true,
+      payment_method_collection: "if_required",
       subscription_data: {
-        ...(useTrial ? { trial_period_days: TRIAL_DAYS[plan] } : {}),
+        ...(useTrial
+          ? { trial_period_days: TRIAL_DAYS[plan], trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }
+          : {}),
         metadata: { user_id: user.id, plan },
       },
       metadata: { user_id: user.id, plan },
       integration_identifier: "tappedin-subscribe-qhvzmtra",
-      success_url: `${origin}/dashboard/billing?checkout=${freeForever ? "free" : "success"}&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
     });
     return NextResponse.redirect(session.url!, 303);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    console.error("checkout failed", msg);
+    console.error("checkout failed", e instanceof Error ? e.message : String(e));
     return back("checkout=error");
   }
 }

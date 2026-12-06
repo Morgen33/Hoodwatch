@@ -50,6 +50,14 @@ export async function POST(req: Request) {
   if (error) return reply("free", { enforced: true, keyValid: null }, 503);
   if (!profile) return reply("free", { enforced: true, keyValid: false });
 
+  // Lets the billing page say "your extension last checked in at…". Only written when it's a few minutes stale, to keep writes rare.
+  await db
+    .from("profiles")
+    .update({ extension_seen_at: new Date().toISOString() })
+    .eq("id", profile.id)
+    .or(`extension_seen_at.is.null,extension_seen_at.lt.${new Date(Date.now() - 2 * 60_000).toISOString()}`)
+    .then(() => null, () => null);
+
   const ent = await loadEntitlement(db, profile.id as string);
   return reply(ent.plan, { enforced: ent.enforced, keyValid: true, billedPlan: ent.billedPlan, comped: ent.comped, holder: !!ent.holderAccess });
 }
