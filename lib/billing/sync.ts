@@ -18,7 +18,8 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
 
   // A free-forever code typed on Stripe's page during a trial: end the trial now so the plan is simply active at $0.
   // Otherwise the no-card trial would cancel itself when it ends, even though nothing is ever due.
-  if (sub.status === "trialing" && (await hasFreeForeverDiscount(stripe, sub))) {
+  const freeForever = await hasFreeForeverDiscount(stripe, sub);
+  if (sub.status === "trialing" && freeForever) {
     await stripe.subscriptions.update(sub.id, { trial_end: "now", proration_behavior: "none" });
     sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
   }
@@ -62,6 +63,7 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
     status: sub.status,
     price_id: price?.id ?? null,
     founding,
+    free_code: freeForever,
     trial_end: iso(sub.trial_end),
     current_period_end: iso(item?.current_period_end),
     cancel_at_period_end: !!sub.cancel_at_period_end || !!sub.cancel_at,
