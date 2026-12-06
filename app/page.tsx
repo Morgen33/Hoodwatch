@@ -79,7 +79,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </div>
 
       <div className="hero-wash grain">
-        <header className="mx-auto max-w-6xl px-5 h-16 flex items-center gap-8">
+        <header className="mx-auto max-w-6xl px-5 min-h-16 py-3 flex items-center gap-8">
           <Link href="/"><Wordmark className="text-2xl" /></Link>
           <nav className="hidden md:flex gap-6 text-[11px] tracking-[.2em] uppercase" style={{ color: "color-mix(in srgb, var(--text) 75%, transparent)" }}>
             <a href="#what" className="hover:text-white">What it does</a>
@@ -87,7 +87,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <a href="#mint" className="hover:text-white">Hold</a>
             <a href="#faq" className="hover:text-white">FAQ</a>
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto shrink-0 w-auto max-w-[17rem]">
             {signedIn ? (
               <Link className="btn btn-outline" href="/dashboard">Open dashboard</Link>
             ) : (
@@ -110,7 +110,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               {signedIn ? (
                 <Link className="btn btn-primary" href="/dashboard">Open your dashboard</Link>
               ) : (
-                <SignInButton label="Start free with X" />
+                <div className="w-auto max-w-[17rem]"><SignInButton label="Start free with X" /></div>
               )}
               <a href="#install" className="btn btn-outline">Install the extension</a>
             </div>
