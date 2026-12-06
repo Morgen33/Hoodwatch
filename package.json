@@ -16,11 +16,11 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
     "geist": "^1.7.2",
-    "next": "16.3.6",
+    "next": "16.5.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "stripe": "^23.2.0",
-    "viem": "^2.58.8"
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -28,7 +28,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "eslint-config-next": "16.5.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
