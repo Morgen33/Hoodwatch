@@ -2,22 +2,29 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
+/** Shown under every sign-in button. Matches the X OAuth 2.0 scopes we actually request (users.read, users.email, tweet.read, offline.access). */
+export const SIGNIN_NOTE =
+  "We use your X name, handle, photo and email. Sign-in also asks to read public posts, which we don't. Tapped In never posts or DMs for you.";
+
 export function SignInButton({ next = "/dashboard", label = "Sign in with X" }: { next?: string; label?: string }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button
-      className="btn btn-primary"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        await createClient().auth.signInWithOAuth({
-          provider: "x",
-          options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
-        });
-      }}
-    >
-      <XLogo /> {busy ? "Opening X…" : label}
-    </button>
+    <div className="inline-flex w-full flex-col items-center gap-1.5">
+      <button
+        className="btn btn-primary w-full justify-center"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await createClient().auth.signInWithOAuth({
+            provider: "x",
+            options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+          });
+        }}
+      >
+        <XLogo /> {busy ? "Opening X…" : label}
+      </button>
+      <p className="text-xs muted text-center max-w-[17rem] leading-snug">{SIGNIN_NOTE}</p>
+    </div>
   );
 }
 

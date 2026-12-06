@@ -45,7 +45,7 @@ export default async function ClaimPage({ params }: PageProps<"/c/[slug]">) {
               <div className="rounded-xl p-4 text-sm" style={{ background: "var(--panel-2)" }}>Claims are closed.</div>
             ) : !s.signed_in ? (
               <div className="space-y-3">
-                <p className="text-sm">Sign in with X so we can check your reactions. We only read your handle.</p>
+                <p className="text-sm">Sign in with X so we can check your reactions.</p>
                 <SignInButton next={`/c/${slug}`} />
               </div>
             ) : !s.eligible ? (
