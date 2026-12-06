@@ -5,6 +5,11 @@ import { ensureCustomer } from "@/lib/billing/customer";
 import { checkCode, isFreeForever, planForCode } from "@/lib/billing/codes";
 import { syncSubscription } from "@/lib/billing/sync";
 import { LIVE_STATUSES, TRIAL_DAYS } from "@/lib/billing/plans";
+import { allow, clientIp } from "@/lib/ratelimit";
+
+// Code guessing brake: per account and per IP, counted on every attempt (right or wrong).
+const PER_USER = { max: 8, windowSeconds: 60 * 60 };
+const PER_IP = { max: 20, windowSeconds: 60 * 60 };
 
 // The "I have a code" path. The code is checked before anything else happens, and it decides the plan.
 // A free code (100% off, forever) unlocks right here: the subscription is created directly, no Stripe page, no card.
@@ -18,6 +23,12 @@ async function handle(req: Request, typed: string) {
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.redirect(`${origin}/?signin=1#pricing`, 303);
   if (!code) return back("code=empty");
+
+  const [userOk, ipOk] = await Promise.all([
+    allow(`redeem:user:${user.id}`, PER_USER.max, PER_USER.windowSeconds),
+    allow(`redeem:ip:${clientIp(req)}`, PER_IP.max, PER_IP.windowSeconds),
+  ]);
+  if (!userOk || !ipOk) return back("code=slow");
 
   const stripe = getStripe();
   if (!stripe) return back("checkout=not_configured");
@@ -33,6 +44,12 @@ async function handle(req: Request, typed: string) {
     const check = await checkCode(stripe, code);
     if (!check.ok) return back(`code=${check.problem}`);
     const { promo, coupon } = check;
+    // A code made for one X account (metadata x_handle on the promotion code) only works for that account.
+    const forHandle = String(promo.metadata?.x_handle ?? "").trim().replace(/^@/, "").toLowerCase();
+    if (forHandle) {
+      const { data: profile } = await supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle();
+      if (String(profile?.x_handle ?? "").toLowerCase() !== forHandle) return back("code=notyours");
+    }
     const plan = await planForCode(stripe, promo, coupon);
     const customerId = await ensureCustomer(stripe, supabase, user, sub?.stripe_customer_id, plan);
     const price = await priceIdFor(stripe, plan);
