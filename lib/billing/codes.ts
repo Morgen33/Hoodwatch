@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import type { PaidPlan } from "./plans";
 import { LOOKUP_KEY } from "./stripe";
 
-export type CodeProblem = "used" | "unknown" | "expired" | "inactive";
+export type CodeProblem = "used" | "unknown" | "expired" | "inactive" | "slow" | "notyours";
 
 export type CodeCheck =
   | { ok: true; promo: Stripe.PromotionCode; coupon: Stripe.Coupon }
@@ -14,6 +14,8 @@ export const CODE_MESSAGES: Record<CodeProblem, string> = {
   unknown: "We don't recognize that code. Check the spelling and try again.",
   expired: "That code has expired.",
   inactive: "That code isn't active anymore.",
+  slow: "Too many code tries for now. Wait an hour and try again, or ask whoever gave you the code to check it.",
+  notyours: "That code was made for a different X account. Sign in with the account it was made for.",
 };
 
 const now = () => Date.now() / 1000;

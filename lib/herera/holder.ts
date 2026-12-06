@@ -42,6 +42,17 @@ export async function refreshHolder(userId: string) {
     const { data: others } = await db.from("her_era_claims").select("token_id, user_id").in("token_id", held.map((t) => t.tokenId));
     const steal = (others ?? []).filter((c) => c.user_id !== userId).map((c) => c.token_id as number);
     if (steal.length) await db.from("her_era_claims").delete().in("token_id", steal);
+    // The people those tokens came from lose what they no longer hold right away, so one NFT can't unlock several accounts.
+    const prevOwners = [...new Set((others ?? []).filter((c) => c.user_id !== userId).map((c) => c.user_id as string))];
+    for (const prev of prevOwners) {
+      const { data: left } = await db.from("her_era_claims").select("token_id").eq("user_id", prev);
+      const n = (left ?? []).length;
+      const t = new Date().toISOString();
+      await db.from("her_era_access").upsert(
+        { user_id: prev, access_plan: planForHeld(n), held: n, holder_checked_at: t, updated_at: t },
+        { onConflict: "user_id" },
+      );
+    }
     const { error } = await db.from("her_era_claims").upsert(
       held.map((t) => ({ token_id: t.tokenId, user_id: userId, address: t.address })),
       { onConflict: "token_id" },
