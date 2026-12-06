@@ -15,6 +15,8 @@ export type Entitlement = {
   periodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   founding: boolean;
+  /** On a 100%-off-forever code: subscribed, but nothing is ever due. */
+  freeCode: boolean;
   comped: boolean;
   customerId: string | null;
   /** Whole days left in a free trial, or null when not trialing. */
@@ -57,6 +59,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
     periodEnd: null,
     cancelAtPeriodEnd: false,
     founding: false,
+    freeCode: false,
     comped: false,
     customerId: null,
     trialDaysLeft: null,
@@ -69,7 +72,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
   const [{ data: sub, error }, { data: profile }, { data: acc }] = await Promise.all([
     db
       .from("subscriptions")
-      .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, comped, stripe_customer_id")
+      .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, free_code, comped, stripe_customer_id")
       .eq("user_id", userId)
       .maybeSingle(),
     db.from("profiles").select("x_handle").eq("id", userId).maybeSingle(),
@@ -98,6 +101,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
     periodEnd: sub?.current_period_end ?? null,
     cancelAtPeriodEnd: !!sub?.cancel_at_period_end,
     founding: !!sub?.founding,
+    freeCode: !!sub?.free_code,
     comped,
     customerId: sub?.stripe_customer_id ?? null,
     paidPlan,

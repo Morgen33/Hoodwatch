@@ -108,6 +108,8 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       If you don&apos;t, the trial just ends and you&apos;re back on Free. Nothing is charged without a card.
       {e.cancelAtPeriodEnd ? " You've canceled, so it won't renew." : ""}
     </>
+  ) : e.freeCode && live ? (
+    "Free with your code. There's nothing to pay, now or later."
   ) : e.status === "active" && e.periodEnd ? (
     <>
       Renews <LocalTime t={e.periodEnd} fmt="date" />
