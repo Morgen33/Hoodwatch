@@ -12,7 +12,7 @@ function admin() {
 
 /**
  * Re-reads the host's linked wallet, claims any unclaimed tokens they hold, releases tokens they've sold,
- * and sets free Host (1) or Pro (3+) for as long as they keep them. Called from billing visits, linking, and the daily cron.
+ * and unlocks the whole plan (1 or more) for as long as they keep one. Called from billing visits, linking, and the daily cron.
  */
 export async function refreshHolder(userId: string) {
   const db = admin();
