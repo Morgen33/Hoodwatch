@@ -41,13 +41,12 @@ export const NW3WD = {
   handle: "@Web3WomensDay",
 } as const;
 
-/** How many HER ERA you need to hold, minted or bought, for free Host or Pro. */
-export const HOLD_ACCESS = { host: 1, pro: 3 } as const;
+/** How many HER ERA you need to hold, minted or bought, for the whole Tapped In plan free. */
+export const HOLD_TO_UNLOCK = 1;
 
-export function planForHeld(n: number): "host" | "pro" | null {
-  if (n >= HOLD_ACCESS.pro) return "pro";
-  if (n >= HOLD_ACCESS.host) return "host";
-  return null;
+/** One HER ERA unlocks the whole plan. Stored as "pro", the internal name of the one paid plan. */
+export function planForHeld(n: number): "pro" | null {
+  return n >= HOLD_TO_UNLOCK ? "pro" : null;
 }
 
 /** How long a signed wallet-link message stays valid. */

@@ -5,7 +5,9 @@ import { loadEntitlement, paywallEnforced } from "@/lib/billing/entitlements";
 import { extensionFeatures, type Plan } from "@/lib/billing/plans";
 
 // The Chrome extension asks this on load and every few minutes: "what does this key's owner get?"
-// Free hosts only see live emoji counts in the extension; Host and Pro unlock the rest. Reactions keep syncing for everyone.
+// Free hosts only see live emoji counts in the extension; the one paid plan (sent as "pro", which every extension
+// version since 1.9 unlocks fully) opens the rest. Reactions keep syncing for everyone.
+// SITE stays on the old domain for now: extension v1.9.7 only accepts upgrade links there (it still serves the same site).
 // The key arrives in a POST body (never a URL) and is matched the same way ingest_events matches it: SHA-256 hex vs profiles.ingest_token_hash.
 
 const SITE = "https://tappedin-spaces.vercel.app";

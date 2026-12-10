@@ -6,12 +6,25 @@ import { createClient } from "@/lib/supabase/client";
 export const SIGNIN_NOTE =
   "We use your X name, handle, photo and email. Sign-in also asks to read public posts, which we don't. Tapped In never posts or DMs for you.";
 
-export function SignInButton({ next = "/dashboard", label = "Sign in with X" }: { next?: string; label?: string }) {
+/** `note` shows the X-permissions line under the button. Show it once per page, under the main call to action. */
+export function SignInButton({
+  next = "/dashboard",
+  label = "Sign in with X",
+  note = false,
+  primary = true,
+  className = "",
+}: {
+  next?: string;
+  label?: string;
+  note?: boolean;
+  primary?: boolean;
+  className?: string;
+}) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="inline-flex w-full flex-col items-center gap-1.5">
+    <div className={`inline-flex w-full flex-col items-center gap-1.5 ${className}`}>
       <button
-        className="btn btn-primary w-full justify-center"
+        className={`btn ${primary ? "btn-primary" : "btn-outline"} w-full justify-center whitespace-nowrap`}
         disabled={busy}
         onClick={async () => {
           setBusy(true);
@@ -23,7 +36,7 @@ export function SignInButton({ next = "/dashboard", label = "Sign in with X" }: 
       >
         <XLogo /> {busy ? "Opening X…" : label}
       </button>
-      <p className="text-xs muted text-center max-w-[17rem] leading-snug">{SIGNIN_NOTE}</p>
+      {note && <p className="text-xs muted text-center max-w-[17rem] leading-snug">{SIGNIN_NOTE}</p>}
     </div>
   );
 }

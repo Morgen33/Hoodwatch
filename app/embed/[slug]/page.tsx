@@ -25,7 +25,7 @@ export default async function Embed({ params, searchParams }: PageProps<"/embed/
       {s?.live && <AutoRefresh seconds={15} />}
       <div className="p-3 space-y-2.5">
         {!s ? (
-          <p className="text-sm muted p-2">{found && !allowed ? <>This embed is part of Tapped In Pro. <a className="link" href={href} target="_blank" rel="noreferrer">See the leaderboard ↗</a></> : "This leaderboard isn\u2019t public."}</p>
+          <p className="text-sm muted p-2">{found && !allowed ? <>This embed comes with the full Tapped In plan. <a className="link" href={href} target="_blank" rel="noreferrer">See the leaderboard ↗</a></> : "This leaderboard isn\u2019t public."}</p>
         ) : (
           <>
             <div className="flex items-center gap-2">

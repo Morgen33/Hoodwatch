@@ -64,7 +64,7 @@ export function ConnectExtension({
       </ol>
 
       <p className="text-xs muted">
-        Don&apos;t have the extension yet? <Link className="link" href="/dashboard/extension">Download it and set it up</Link>. A new key replaces the old one,
+        Haven&apos;t installed the extension yet? Do that first: <Link className="link" href="/dashboard/extension">download it and load it in Chrome</Link>. A new key replaces the old one,
         so paste it into every browser you use. The status above updates when the extension checks in (it does that every few minutes, or when you click its icon).
       </p>
     </section>

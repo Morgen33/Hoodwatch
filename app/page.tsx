@@ -2,17 +2,19 @@ import Link from "next/link";
 import { SignInButton } from "@/components/SignInButton";
 import { getUser } from "@/lib/supabase/server";
 import { PricingCards } from "@/components/billing/PricingCards";
-import { FREE_SPACE_LIMIT, TRIAL_DAYS } from "@/lib/billing/plans";
+import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
+import { getEntitlement } from "@/lib/billing/entitlements";
+import { SiteFooter } from "@/components/SiteFooter";
 import { Wordmark } from "@/components/Wordmark";
 import { MintSection } from "@/components/herera/MintSection";
 import { mintedCount } from "@/lib/herera/chain";
-import { HER_ERA, HOLD_ACCESS, NW3WD } from "@/lib/herera/config";
+import { HER_ERA, HOLD_TO_UNLOCK, NW3WD } from "@/lib/herera/config";
 
 // The 10 reactions X Spaces actually offers. Nothing else exists in a Space, so nothing else appears here.
 const REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"];
 
 const FEATURES: [string, string, string][] = [
-  ["💯", "Reaction counts, by person", "Every reaction in your Space, tied to the account that sent it. Totals per emoji, a live leaderboard, and a minute-by-minute timeline so you can see exactly when the room woke up."],
+  ["💯", "Reaction counts, by person", "Every reaction in your Space, tied to the account that sent it. Totals per emoji, a leaderboard, and a minute-by-minute timeline so you can see exactly when the room woke up."],
   ["💜", "Your top supporters", "The people who show up and react every week stop being a vibe and become a list. See who's new, who keeps coming back, and who quietly disappeared."],
   ["👏", "Giveaways that hold up", "Pick a random winner from everyone who reacted, or let the person who sent the most of one emoji win. Reroll, exclude your co-hosts, copy the handle, done."],
   ["👋", "Recaps you can post", "A recap pack after every Space: shareable images and draft posts thanking your top reactors. You review it and post it yourself. We never post for you."],
@@ -33,24 +35,28 @@ const FAQ: [string, React.ReactNode][] = [
     "Yes. Have the Space playing on x.com in Chrome while it runs. The extension counts reactions as your browser receives them, so if you're not in the room, nothing gets counted.",
   ],
   [
-    "Are the free trials actually free?",
-    `Yes. Host gets ${TRIAL_DAYS.host} free days and Pro gets ${TRIAL_DAYS.pro}. You add a card at checkout, and nothing is charged until the trial ends. Cancel before then from Plan & billing and you pay nothing. We'd rather you try it on a couple of real Spaces than guess.`,
+    "What's the difference between Free and the full plan?",
+    `Free shows live emoji totals in the extension and keeps your last ${FREE_SPACE_LIMIT} Spaces on your dashboard, with their leaderboards. The full plan adds the live leaderboard and who-reacted feed inside the extension, giveaways, Post to Jumbotron, your whole history, recaps, regulars, allowlists, sponsor reports and the embeddable leaderboard. There's one plan, so there's nothing else to choose.`,
+  ],
+  [
+    "Is the free trial actually free?",
+    `Yes. ${TRIAL_SENTENCE} Your dashboard shows how many days are left and has an "Add a card" button.`,
+  ],
+  [
+    "I have a promo code. Where does it go?",
+    "Start the free trial or subscribe, and type it in \"Add promotion code\" on Stripe's checkout page. If someone sent you a link with the code in it, it's already filled in.",
   ],
   [
     "What happens if I cancel or my trial ends?",
-    `You drop to Free. Nothing gets deleted: the extension still shows live emoji counts and syncs to your dashboard, you can see your last ${FREE_SPACE_LIMIT} Spaces, and everything else comes back the moment you pick a plan again.`,
+    `You go back to Free. Nothing gets deleted: the extension still shows live emoji totals and syncs to your dashboard, you can see your last ${FREE_SPACE_LIMIT} Spaces, and everything else comes back as soon as you unlock again.`,
   ],
   [
-    "How does holding HER ERA unlock Tapped In?",
-    <>Mint or buy a <a className="link" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">HER ERA</a>, then link that wallet in Plan &amp; billing by signing a free message. Hold {HOLD_ACCESS.host} and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as they stay in your wallet. If you sell or move them, the access goes with them. Each token can only unlock one account at a time.</>,
+    "What is HER ERA, and how does it unlock Tapped In?",
+    <>HER ERA is an NFT collection on Ethereum: {HER_ERA.maxSupply.toLocaleString("en-US")} portraits by LN, made for {NW3WD.name}. <a className="link" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">Mint</a> or buy one, then link that wallet in Plan &amp; billing by signing a free message (no transaction, no gas). Hold {HOLD_TO_UNLOCK} and the whole plan is free for as long as it stays in your wallet. If you sell or move it, the access goes with it. Each token unlocks one account at a time. Minted or bought, it counts the same, and we check daily.</>,
   ],
   [
-    "I bought a HER ERA on the market. Does it count?",
-    "Yes. Minted or bought, it's the same: if it's in the wallet you linked, it counts. We check daily, and again whenever you open Plan & billing.",
-  ],
-  [
-    "Is Tapped In only for National Web3 Women's Day?",
-    "No. It's presented by National Web3 Women's Day and works for anyone who hosts X Spaces. You don't need an NFT, a wallet or crypto to use it. Paying by card works exactly the same.",
+    "Do I need crypto to use Tapped In?",
+    "No. It's presented by National Web3 Women's Day and works for anyone who hosts X Spaces. You don't need an NFT, a wallet or crypto. Paying by card gets you exactly the same thing.",
   ],
   [
     "Is it okay to track reactions?",
@@ -62,10 +68,27 @@ const FAQ: [string, React.ReactNode][] = [
   ],
 ];
 
+/** Where sign-in may carry on to after X, from a ?next= the checkout route adds. Only our own billing and dashboard paths. */
+function safeNext(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  return /^\/(api\/billing\/checkout|dashboard)(\/|\?|$)/.test(v) && !v.startsWith("//") ? v : undefined;
+}
+
+const NAV: [string, string][] = [
+  ["#what", "What it does"],
+  ["#pricing", "Pricing"],
+  ["#mint", "HER ERA"],
+  ["#install", "Install"],
+  ["#faq", "FAQ"],
+];
+
 export default async function Home({ searchParams }: PageProps<"/">) {
   const [{ user }, sp, minted] = await Promise.all([getUser(), searchParams, mintedCount()]);
   const signedIn = !!user;
-  const promo = typeof sp.promo === "string" ? sp.promo : undefined;
+  const unlocked = signedIn ? (await getEntitlement()).billedPlan !== "free" : false;
+  const promo = typeof sp.promo === "string" ? sp.promo.slice(0, 64) : undefined;
+  // Coming back from a signed-out "Start free trial": sign in, then carry straight on to where they were going.
+  const next = safeNext(sp.next);
 
   return (
     <main className="flex-1">
@@ -79,45 +102,61 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </div>
 
       <div className="hero-wash grain">
-        <header className="mx-auto max-w-6xl px-5 min-h-16 py-3 flex items-center gap-8">
-          <Link href="/"><Wordmark className="text-2xl" /></Link>
+        <header className="mx-auto max-w-6xl px-5 pt-3 md:py-3 md:min-h-16 flex flex-wrap items-center gap-x-8 gap-y-2">
+          <Link href="/" className="shrink-0"><Wordmark className="text-2xl whitespace-nowrap" /></Link>
           <nav className="hidden md:flex gap-6 text-[11px] tracking-[.2em] uppercase" style={{ color: "color-mix(in srgb, var(--text) 75%, transparent)" }}>
-            <a href="#what" className="hover:text-white">What it does</a>
-            <a href="#pricing" className="hover:text-white">Pricing</a>
-            <a href="#mint" className="hover:text-white">Hold</a>
-            <a href="#faq" className="hover:text-white">FAQ</a>
+            {NAV.map(([href, label]) => (
+              <a key={href} href={href} className="hover:text-white">{label}</a>
+            ))}
           </nav>
-          <div className="ml-auto shrink-0 w-auto max-w-[17rem]">
+          <div className="ml-auto shrink-0">
             {signedIn ? (
-              <Link className="btn btn-outline" href="/dashboard">Open dashboard</Link>
+              <Link className="btn btn-outline whitespace-nowrap" href="/dashboard">Open dashboard</Link>
             ) : (
-              <SignInButton label="Sign in" />
+              <SignInButton label="Sign in" primary={false} next={next ?? "/dashboard"} />
             )}
           </div>
+          {/* Phones: the same links as a row you can swipe. */}
+          <nav
+            aria-label="Sections"
+            className="md:hidden w-full -mx-5 px-5 flex gap-5 overflow-x-auto py-2 text-[11px] tracking-[.16em] uppercase whitespace-nowrap"
+            style={{ color: "color-mix(in srgb, var(--text) 75%, transparent)" }}
+          >
+            {NAV.map(([href, label]) => (
+              <a key={href} href={href} className="hover:text-white">{label}</a>
+            ))}
+          </nav>
         </header>
 
-        <section className="mx-auto max-w-6xl px-5 pt-14 pb-20 grid gap-12 lg:grid-cols-[1.25fr_1fr] items-center">
+        <section className="mx-auto max-w-6xl px-5 pt-10 md:pt-14 pb-20 grid gap-12 lg:grid-cols-[1.25fr_1fr] items-center">
           <div>
             <div className="eyebrow">For everyone who hosts X Spaces</div>
-            <h1 className="mt-5 font-display text-[3.4rem] sm:text-7xl leading-[0.95] tracking-tight">
+            <h1 className="mt-5 font-display text-[3.1rem] sm:text-7xl leading-[0.95] tracking-tight">
               Find out who&apos;s actually <em className="italic" style={{ color: "var(--accent)" }}>tapped in.</em>
             </h1>
             <p className="mt-6 max-w-xl text-lg" style={{ color: "color-mix(in srgb, var(--text) 80%, transparent)" }}>
               Tapped In counts every reaction in your X Spaces, by account. Know who your real supporters are, run
               giveaways people trust, and have real numbers when a sponsor asks how it went.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            {sp.error && <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>Sign in didn&apos;t go through. Try again?</p>}
+            {sp.signin && !signedIn && (
+              <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>
+                {next?.startsWith("/api/billing/checkout") ? "Sign in with X first, and we'll take you straight to checkout." : "Sign in with X to get to your dashboard."}
+              </p>
+            )}
+            <div className="mt-8 flex flex-wrap items-start gap-3">
               {signedIn ? (
                 <Link className="btn btn-primary" href="/dashboard">Open your dashboard</Link>
               ) : (
-                <div className="w-auto max-w-[17rem]"><SignInButton label="Start free with X" /></div>
+                <div className="w-full sm:w-auto sm:max-w-[19rem]">
+                  <SignInButton label={next ? "Sign in with X to continue" : "Start free with X"} next={next ?? "/dashboard"} note />
+                </div>
               )}
-              <a href="#install" className="btn btn-outline">Install the extension</a>
+              <a href="#pricing" className="btn btn-outline">See what&apos;s included</a>
             </div>
-            {sp.error && <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>Sign in didn&apos;t go through. Try again?</p>}
-            {sp.signin && !signedIn && <p className="mt-4 text-sm" style={{ color: "var(--hot)" }}>Sign in with X first, then pick your plan.</p>}
-            <p className="mt-6 text-sm muted">
-              Free to start. Pay by card, or <a className="link" href="#mint">hold a HER ERA</a> and Host is on us.
+            <p className="mt-6 text-sm muted max-w-xl">
+              Free to start. The full plan is ${PRICE}/month with {TRIAL_DAYS} days free and no card to start, or{" "}
+              <a className="link" href="#mint">hold one HER ERA</a> and it&apos;s free.
             </p>
           </div>
 
@@ -156,15 +195,41 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </div>
       </section>
 
+      <section id="pricing" className="scroll-mt-6">
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <div className="eyebrow">Pricing</div>
+          <h2 className="mt-3 font-display text-4xl sm:text-5xl tracking-tight">
+            Two ways in: <em className="italic" style={{ color: "var(--accent)" }}>subscribe, or hold one HER ERA.</em>
+          </h2>
+          <div className="mt-6 grid gap-3 md:grid-cols-2 max-w-4xl">
+            <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
+              <div className="font-bold">1. Subscribe</div>
+              <p className="text-sm muted mt-1">${PRICE}/month. {TRIAL_DAYS} days free, no card to start. Got a promo code? Add it at checkout.</p>
+            </div>
+            <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
+              <div className="font-bold">2. Hold one HER ERA</div>
+              <p className="text-sm muted mt-1">Link the wallet that holds it. The whole plan is free for as long as you keep it. <a className="link" href="#mint">How it works</a></p>
+            </div>
+          </div>
+          <p className="mt-4 text-sm muted max-w-3xl">Either way you get the same thing: everything below. Or stay on Free for as long as you like.</p>
+          <div className="mt-10">
+            <PricingCards signedIn={signedIn} unlocked={unlocked} promo={promo} />
+          </div>
+        </div>
+      </section>
+
+      <MintSection minted={minted} verifyHref={signedIn ? "/dashboard/billing#mint" : null} />
+
       <section id="install" className="mx-auto max-w-6xl px-5 py-20 scroll-mt-6">
         <div className="grid gap-10 md:grid-cols-[1.2fr_1fr] items-center">
           <div>
             <div className="eyebrow">Set up</div>
-            <h2 className="mt-3 font-display text-4xl tracking-tight">About two minutes, start to finish.</h2>
+            <h2 className="mt-3 font-display text-4xl tracking-tight">About five minutes, once.</h2>
             <ol className="mt-8 space-y-5">
               {[
                 ["Sign in with X.", "Your dashboard is tied to your X account."],
-                ["Install the extension.", "Add it to Chrome and paste in your Tapped In key once."],
+                ["Download the extension and load it in Chrome.", "It isn't on the Chrome Web Store yet, so you add it in Developer mode. The dashboard walks you through it."],
+                ["Paste your Tapped In key into it.", "You get the key on your dashboard. It connects the extension to your account."],
                 ["Open your Space on x.com.", "Reactions land on your dashboard live while you talk."],
               ].map(([t, d], i) => (
                 <li key={t} className="flex gap-4">
@@ -176,31 +241,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           </div>
           <div className="card space-y-3">
             {signedIn ? (
-              <Link className="btn btn-primary w-full" href="/dashboard/extension">Install the extension</Link>
+              <Link className="btn btn-primary w-full justify-center" href="/dashboard/extension">Set up the extension</Link>
             ) : (
-              <SignInButton next="/dashboard/extension" label="Sign in and install" />
+              <SignInButton next="/dashboard/extension" label="Sign in and set up" />
             )}
-            <a className="btn w-full" href="/tappedin-extension.zip" download>Download the extension (.zip)</a>
-            <p className="text-xs muted">v1.9.7, Chrome on a computer. The dashboard walks you through loading it and gives you your key.</p>
+            <a className="btn w-full justify-center" href="/tappedin-extension.zip" download>Download the extension (.zip)</a>
+            <p className="text-xs muted">v1.9.7. Needs Chrome (or Brave or Edge) on a computer; extensions don&apos;t run on phones.</p>
           </div>
         </div>
       </section>
-
-      <section id="pricing" className="paper scroll-mt-6">
-        <div className="mx-auto max-w-6xl px-5 py-20">
-          <div className="eyebrow">Pricing</div>
-          <h2 className="mt-3 font-display text-4xl sm:text-5xl tracking-tight">Two ways in: <em className="italic" style={{ color: "var(--accent)" }}>pay, or hold HER ERA.</em></h2>
-          <p className="mt-3 muted max-w-2xl">
-            Start free. Host comes with {TRIAL_DAYS.host} free days, Pro with {TRIAL_DAYS.pro}, and you can cancel in two clicks.
-            Or skip the card: hold {HOLD_ACCESS.host} HER ERA and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as you hold them.
-          </p>
-          <div className="mt-10">
-            <PricingCards signedIn={signedIn} promo={promo} />
-          </div>
-        </div>
-      </section>
-
-      <MintSection minted={minted} verifyHref={signedIn ? "/dashboard/billing#mint" : "#pricing"} />
 
       <section className="paper">
         <div className="mx-auto max-w-6xl px-5 py-20 grid gap-10 md:grid-cols-[1fr_1.3fr] items-center">
@@ -238,18 +287,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             </details>
           ))}
         </div>
+        <p className="mt-6 text-sm muted">Still stuck? <Link className="link" href="/support">Support</Link> has the common fixes and a way to reach us.</p>
       </section>
 
-      <footer className="border-t" style={{ borderColor: "var(--line)" }}>
-        <div className="mx-auto max-w-6xl px-5 py-8 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs muted">
-          <Wordmark className="text-base text-[var(--text)]" />
-          <span>Presented by <a className="hover:text-white" href={NW3WD.site} target="_blank" rel="noreferrer">{NW3WD.name}</a></span>
-          <a className="hover:text-white" href={NW3WD.x} target="_blank" rel="noreferrer">{NW3WD.handle} on X</a>
-          <a className="hover:text-white" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">HER ERA</a>
-          <a className="hover:text-white" href="/privacy">Privacy</a>
-          <span className="ml-auto">Not affiliated with X Corp.</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </main>
   );
 }

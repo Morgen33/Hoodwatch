@@ -41,7 +41,7 @@ export type HeldToken = { tokenId: number; address: string };
 /**
  * HER ERA currently in this wallet that can unlock Tapped In.
  * Minted or bought, both count. Tokens sitting in a team or mint wallet do not,
- * so leftover IDs 1–200 in the team's reserve wallet never get someone free Pro.
+ * so leftover IDs 1–200 in the team's reserve wallet never unlock anyone.
  */
 export async function claimableHeldBy(address: string): Promise<HeldToken[]> {
   const me = address.toLowerCase();

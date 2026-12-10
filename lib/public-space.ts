@@ -61,7 +61,7 @@ export function liveSlice(s: PublicSpace, top = 5) {
 export type LiveSlice = ReturnType<typeof liveSlice>;
 
 /**
- * Whether a public Space's host is on Pro (the embeddable leaderboard is a Pro feature).
+ * Whether a public Space's host has the paid plan (the embeddable leaderboard is a paid feature).
  * Returns true when billing isn't enforced yet or the check isn't installed, so nothing breaks before launch.
  */
 export const embedAllowed = cache(async (slug: string): Promise<boolean> => {
@@ -69,9 +69,10 @@ export const embedAllowed = cache(async (slug: string): Promise<boolean> => {
   if (!paywallEnforced()) return true;
   if (!/^[a-f0-9]{6,32}$/.test(slug)) return false;
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
-  // v2 also counts free Pro unlocked by minting HER ERA; fall back to the original if it isn't installed yet.
+  // v2 also counts the plan unlocked by holding HER ERA; fall back to the original if it isn't installed yet.
   let { data, error } = await sb.rpc("tappedin_public_space_plan_v2", { p_slug: slug });
   if (error) ({ data, error } = await sb.rpc("tappedin_public_space_plan", { p_slug: slug }));
   if (error) return true;
-  return data === "pro";
+  // One paid plan: older rows may say "host", newer ones "pro". Anything but free gets the embed.
+  return data === "pro" || data === "host";
 });

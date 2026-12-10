@@ -1,23 +1,20 @@
 import Link from "next/link";
 import { getEntitlement } from "@/lib/billing/entitlements";
-import { FEATURE_NAME, FEATURE_PLAN, PLAN_NAME, PRICE, TRIAL_DAYS, planAllows, type Feature } from "@/lib/billing/plans";
+import { FEATURE_NAME, PRICE, TRIAL_DAYS, planAllows, type Feature } from "@/lib/billing/plans";
 
 /** The card shown instead of a locked feature. */
 export function UpgradeCard({ feature, compact }: { feature: Feature; compact?: boolean }) {
-  const need = FEATURE_PLAN[feature];
   return (
     <div className={`card ${compact ? "" : "max-w-xl"} space-y-2`}>
       <div className="flex items-center gap-2">
         <span aria-hidden>🔒</span>
-        <span className="font-bold">{FEATURE_NAME[feature]} is on the {PLAN_NAME[need]} plan</span>
+        <span className="font-bold">{FEATURE_NAME[feature]} comes with the full Tapped In plan</span>
       </div>
       <p className="text-sm muted">
-        {need === "pro"
-          ? `Pro is $${PRICE.pro}/month and covers sponsor reports, sponsor tags and the embeddable leaderboard, on top of everything in Host.`
-          : `Host is $${PRICE.host}/month and opens up your full history, giveaways, recaps, Community and Compare.`}{" "}
-        Your first {TRIAL_DAYS[need]} days are free, and your data is all still here.
+        ${PRICE}/month for everything, with {TRIAL_DAYS} days free and no card to start. Or hold one HER ERA and it&apos;s free.
+        Your data is all still here and comes back the moment you unlock.
       </p>
-      <Link className="btn btn-primary" href="/dashboard/billing">See plans</Link>
+      <Link className="btn btn-primary" href="/dashboard/billing">See what&apos;s included</Link>
     </div>
   );
 }

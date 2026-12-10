@@ -3,8 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUser } from "@/lib/supabase/server";
 import { LIVE_STATUSES, planAllows, type Feature, type Plan } from "./plans";
 
-const RANK: Record<Plan, number> = { free: 0, host: 1, pro: 2 };
-
 export type Entitlement = {
   /** The plan whose features this host gets right now. */
   plan: Plan;
@@ -15,15 +13,16 @@ export type Entitlement = {
   periodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   founding: boolean;
-  /** On a 100%-off-forever code: subscribed, but nothing is ever due. */
+  /** On a 100%-off promo code (forever, or for a set time like a year): subscribed, nothing due while it lasts. */
   freeCode: boolean;
   comped: boolean;
   customerId: string | null;
+  subscriptionId: string | null;
   /** Whole days left in a free trial, or null when not trialing. */
   trialDaysLeft: number | null;
   /** The plan they're paying for (or trialing), before HER ERA is applied. */
   paidPlan: Plan;
-  /** Free Host or Pro from holding HER ERA, for as long as they hold enough. */
+  /** The full plan, free, from holding HER ERA, for as long as they hold one. */
   holderAccess: { plan: Exclude<Plan, "free">; held: number } | null;
   /** False until billing is fully set up (keys + webhook secret + service key). While false, everyone gets everything. */
   enforced: boolean;
@@ -62,6 +61,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
     freeCode: false,
     comped: false,
     customerId: null,
+    subscriptionId: null,
     trialDaysLeft: null,
     paidPlan: "free",
     holderAccess: null,
@@ -72,7 +72,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
   const [{ data: sub, error }, { data: profile }, { data: acc }] = await Promise.all([
     db
       .from("subscriptions")
-      .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, free_code, comped, stripe_customer_id")
+      .select("plan, status, trial_end, current_period_end, cancel_at_period_end, founding, free_code, comped, stripe_customer_id, stripe_subscription_id")
       .eq("user_id", userId)
       .maybeSingle(),
     db.from("profiles").select("x_handle").eq("id", userId).maybeSingle(),
@@ -85,12 +85,14 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
 
   const comped = !!sub?.comped || (!!profile?.x_handle && compHandles().includes(String(profile.x_handle).toLowerCase()));
   const live = !!sub && LIVE_STATUSES.includes(sub.status);
-  const paidPlan: Plan = comped ? "pro" : live ? (sub!.plan as Plan) : "free";
+  // One paid plan. A live subscription of any kind (old Host or Pro, a trial, a promo code) or a comp is the whole plan.
+  const paidPlan: Plan = comped || live ? "pro" : "free";
+  // Holding at least one HER ERA is the whole plan too. Older rows may still say "host"; they count the same.
   const holderAccess =
     acc?.access_plan === "host" || acc?.access_plan === "pro"
-      ? { plan: acc.access_plan as Exclude<Plan, "free">, held: Number(acc.held ?? 0) }
+      ? { plan: "pro" as const, held: Number(acc?.held ?? 0) }
       : null;
-  const billedPlan: Plan = holderAccess && RANK[holderAccess.plan] > RANK[paidPlan] ? holderAccess.plan : paidPlan;
+  const billedPlan: Plan = paidPlan !== "free" || holderAccess ? "pro" : "free";
 
   return {
     ...base,
@@ -104,6 +106,7 @@ export async function loadEntitlement(db: SupabaseClient, userId: string | null)
     freeCode: !!sub?.free_code,
     comped,
     customerId: sub?.stripe_customer_id ?? null,
+    subscriptionId: sub?.stripe_subscription_id ?? null,
     paidPlan,
     holderAccess,
     trialDaysLeft:

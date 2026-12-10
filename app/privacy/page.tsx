@@ -1,10 +1,12 @@
+import { PlainPage, CONTACT_EMAIL } from "@/components/SiteFooter";
+
 export const metadata = { title: "Privacy — Tapped In" };
 
 export default function Privacy() {
   return (
-    <main className="mx-auto max-w-2xl px-5 py-16 space-y-5 text-sm leading-relaxed">
+    <PlainPage>
       <h1 className="text-3xl font-black tracking-tight">Privacy Policy</h1>
-      <p className="muted">Last updated September 28, 2026</p>
+      <p className="muted">Last updated December 10, 2026</p>
 
       <h2 className="text-lg font-bold pt-2">What Tapped In is</h2>
       <p>
@@ -32,13 +34,26 @@ export default function Privacy() {
       <ul className="list-disc pl-5 space-y-1">
         <li>When you sign in with X: your X handle, user ID, display name, profile image, and email if X provides it.</li>
         <li>If you submit a wallet on a claim page: the public wallet address and chain you enter, linked to your X account, visible to that campaign&apos;s host.</li>
+        <li>
+          If you link a wallet to unlock Tapped In with HER ERA: the public wallet address, a signature proving you own it (a free
+          message, no transaction), and which HER ERA tokens it holds. We check the public Ethereum blockchain daily to see whether
+          you still hold them. We never get your private keys and can&apos;t move anything in your wallet.
+        </li>
       </ul>
+
+      <h2 className="text-lg font-bold pt-2">Payments</h2>
+      <p>
+        Payments are handled by Stripe. When you start a trial or subscribe, Stripe collects your email and, if you add one, your
+        card. Your card number goes to Stripe, never to us. We keep your subscription status, plan, trial and renewal dates, and
+        whether a promo code was used, so we know what to unlock. Stripe&apos;s privacy policy is at{" "}
+        <a className="link" href="https://stripe.com/privacy" target="_blank" rel="noreferrer">stripe.com/privacy</a>.
+      </p>
 
       <h2 className="text-lg font-bold pt-2">How it&apos;s used and shared</h2>
       <p>
         Data is used only to show hosts their own Space analytics, run their giveaways, and build their allowlists. Each
         host can only see data from their own Spaces and campaigns. We don&apos;t sell data or use it for advertising.
-        Data is stored with Supabase (database and authentication) and the site is hosted on Vercel.
+        Data is stored with Supabase (database and authentication), payments go through Stripe, and the site is hosted on Vercel.
       </p>
 
       <h2 className="text-lg font-bold pt-2">Your choices</h2>
@@ -49,8 +64,8 @@ export default function Privacy() {
 
       <h2 className="text-lg font-bold pt-2">Contact</h2>
       <p>
-        <a className="link" href="mailto:igottaguyoh@gmail.com">igottaguyoh@gmail.com</a>
+        <a className="link" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       </p>
-    </main>
+    </PlainPage>
   );
 }

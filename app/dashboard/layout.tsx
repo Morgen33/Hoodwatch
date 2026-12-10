@@ -3,12 +3,12 @@ import { redirect } from "next/navigation";
 import { SignOutButton } from "@/components/SignInButton";
 import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
-import { PLAN_NAME, planAllows, type Feature } from "@/lib/billing/plans";
+import { planAllows, type Feature } from "@/lib/billing/plans";
 import { Wordmark } from "@/components/Wordmark";
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const { supabase, user } = await getUser();
-  if (!user) redirect("/");
+  if (!user) redirect("/?signin=1");
   const [{ data: profile }, ent] = await Promise.all([
     supabase.from("profiles").select("x_handle, avatar_url").eq("id", user.id).single(),
     getEntitlement(),
@@ -25,14 +25,14 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
   ];
   const trialDays = ent.trialDaysLeft;
   const planLabel = ent.comped
-    ? "Pro"
-    : ent.holderAccess && (ent.paidPlan === "free" || (ent.holderAccess.plan === "pro" && ent.paidPlan !== "pro"))
-      ? `${PLAN_NAME[ent.holderAccess.plan]} · HER ERA`
+    ? "Tapped In"
+    : ent.holderAccess
+      ? "Tapped In · HER ERA"
       : trialDays != null
-      ? `${PLAN_NAME[ent.billedPlan]} trial · ${trialDays}d left`
-      : ent.billedPlan === "free"
-        ? "Free · upgrade"
-        : PLAN_NAME[ent.billedPlan];
+        ? `Trial · ${trialDays}d left`
+        : ent.billedPlan === "free"
+          ? "Free · unlock"
+          : "Tapped In";
 
   return (
     <div className="flex-1 flex flex-col">
@@ -40,9 +40,9 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
         Presented by National Web3 Women&apos;s Day · HER ERA
       </div>
       <header className="border-b no-print" style={{ borderColor: "var(--line)", background: "linear-gradient(180deg, #2a080d 0%, var(--bg) 100%)" }}>
-        <div className="mx-auto max-w-6xl px-5 h-14 flex items-center gap-6">
+        <div className="mx-auto max-w-6xl px-5 min-h-14 py-2 flex flex-wrap items-center gap-x-6 gap-y-1">
           <Link href="/dashboard" className="shrink-0"><Wordmark className="text-xl" /></Link>
-          <nav className="flex gap-1 overflow-x-auto">
+          <nav className="order-last w-full md:order-none md:w-auto flex gap-1 overflow-x-auto -mx-2 md:mx-0">
             {nav.map(([href, label, feature]) => (
               <Link key={href} href={href} className="px-3 py-1.5 rounded-full text-sm muted hover:text-white hover:bg-white/5 whitespace-nowrap">
                 {label}

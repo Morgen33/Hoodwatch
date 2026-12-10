@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { SignInButton } from "@/components/SignInButton";
 import { ClaimForm } from "./ClaimForm";
@@ -23,6 +24,7 @@ export default async function ClaimPage({ params }: PageProps<"/c/[slug]">) {
   const { supabase } = await getUser();
   const { data } = await supabase.rpc("claim_status", { p_slug: slug });
   const s = data as Status;
+  if (!s?.found) notFound();
 
   return (
     <main className="flex-1 flex items-center justify-center px-5 py-16">
@@ -46,7 +48,7 @@ export default async function ClaimPage({ params }: PageProps<"/c/[slug]">) {
             ) : !s.signed_in ? (
               <div className="space-y-3">
                 <p className="text-sm">Sign in with X so we can check your reactions.</p>
-                <SignInButton next={`/c/${slug}`} />
+                <SignInButton next={`/c/${slug}`} note />
               </div>
             ) : !s.eligible ? (
               <div className="rounded-xl p-4 text-sm space-y-1" style={{ background: "var(--panel-2)" }}>

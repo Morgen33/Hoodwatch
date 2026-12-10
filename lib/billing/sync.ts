@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FOUNDING_COUPON, planFromPrice } from "./stripe";
-import { isFreeForever } from "./codes";
+import { isFreeCoupon } from "./codes";
 
 const iso = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString() : null);
 const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : x?.id ?? null);
@@ -16,10 +16,10 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
 
   let sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
 
-  // A free-forever code typed on Stripe's page during a trial: end the trial now so the plan is simply active at $0.
-  // Otherwise the no-card trial would cancel itself when it ends, even though nothing is ever due.
-  const freeForever = await hasFreeForeverDiscount(stripe, sub);
-  if (sub.status === "trialing" && freeForever) {
+  // A free promo code (100% off, forever or for a year) typed on Stripe's page during a trial: end the trial now so the plan
+  // is simply active at $0. Otherwise the no-card trial would cancel itself when it ends, even though nothing is due.
+  const freeCode = await hasFreeDiscount(stripe, sub);
+  if (sub.status === "trialing" && freeCode) {
     // Ending the trial with "now" would otherwise follow the checkout trial setting
     // (cancel if there's no card), even though the coupon means nothing is due.
     // Switch that setting first so the $0 invoice simply pays itself and the plan stays active.
@@ -27,6 +27,18 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
       trial_settings: { end_behavior: { missing_payment_method: "create_invoice" } },
     });
     await stripe.subscriptions.update(sub.id, { trial_end: "now", proration_behavior: "none" });
+    sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
+  }
+
+  // A time-limited free code (e.g. a year) has run out and the first real invoice couldn't be paid because there's no card.
+  // There's nothing for Stripe to retry, so end it now: they drop cleanly to Free instead of sitting in past_due.
+  if ((sub.status === "past_due" || sub.status === "unpaid") && !(await hasPaymentMethod(stripe, sub))) {
+    const open = idOf(sub.latest_invoice as string | { id: string } | null);
+    await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false });
+    if (open) {
+      const inv = await stripe.invoices.retrieve(open).catch(() => null);
+      if (inv?.status === "open" && inv.id) await stripe.invoices.voidInvoice(inv.id).catch(() => null);
+    }
     sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
   }
   const customerId = idOf(sub.customer);
@@ -69,7 +81,7 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
     status: sub.status,
     price_id: price?.id ?? null,
     founding,
-    free_code: freeForever,
+    free_code: freeCode,
     trial_end: iso(sub.trial_end),
     current_period_end: iso(item?.current_period_end),
     cancel_at_period_end: !!sub.cancel_at_period_end || !!sub.cancel_at,
@@ -81,13 +93,40 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
   return { ok: true as const, row };
 }
 
-async function hasFreeForeverDiscount(stripe: Stripe, sub: Stripe.Subscription) {
+/** True while a 100%-off discount (forever, or one that hasn't reached its end date yet) is on the subscription. */
+async function hasFreeDiscount(stripe: Stripe, sub: Stripe.Subscription) {
+  const now = Date.now() / 1000;
   for (const d of sub.discounts ?? []) {
     if (typeof d === "string") continue;
+    if (d.end && d.end <= now) continue;
     const raw = d.source?.coupon;
     if (!raw) continue;
     const coupon = typeof raw === "string" ? await stripe.coupons.retrieve(raw).catch(() => null) : raw;
-    if (coupon && isFreeForever(coupon)) return true;
+    if (coupon && isFreeCoupon(coupon)) return true;
   }
   return false;
+}
+
+/** Whether Stripe has a card it will actually charge for this subscription: the subscription's default, or the customer's. */
+async function hasPaymentMethod(stripe: Stripe, sub: Stripe.Subscription) {
+  if (sub.default_payment_method || sub.default_source) return true;
+  const customerId = idOf(sub.customer);
+  if (!customerId) return false;
+  const c = await stripe.customers.retrieve(customerId).catch(() => null);
+  if (!c || ("deleted" in c && c.deleted)) return false;
+  const cust = c as Stripe.Customer;
+  return !!(cust.invoice_settings?.default_payment_method || cust.default_source);
+}
+
+/** For the billing page: whether there's a card Stripe will charge, and when a time-limited free code ends. */
+export async function subscriptionDetails(stripe: Stripe, subscriptionId: string): Promise<{ hasCard: boolean; freeCodeEnds: number | null }> {
+  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts"] }).catch(() => null);
+  if (!sub) return { hasCard: false, freeCodeEnds: null };
+  const now = Date.now() / 1000;
+  let freeCodeEnds: number | null = null;
+  for (const d of sub.discounts ?? []) {
+    if (typeof d === "string" || !d.end || d.end <= now) continue;
+    freeCodeEnds = d.end;
+  }
+  return { hasCard: await hasPaymentMethod(stripe, sub), freeCodeEnds };
 }
