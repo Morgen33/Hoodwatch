@@ -43,7 +43,7 @@ const FAQ: [string, React.ReactNode][] = [
     `Yes. ${TRIAL_SENTENCE} Your dashboard shows how many days are left and has an "Add a card" button.`,
   ],
   [
-    "I have a promo code. Where does it go?",
+    "Where do promo codes go?",
     "Start the free trial or subscribe, and type it in \"Add promotion code\" on Stripe's checkout page. If someone sent you a link with the code in it, it's already filled in.",
   ],
   [
