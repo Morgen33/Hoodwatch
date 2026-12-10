@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { HER_ERA, HOLD_ACCESS, herEraArt, linkMessage } from "@/lib/herera/config";
+import { HER_ERA, HOLD_TO_UNLOCK, herEraArt, linkMessage } from "@/lib/herera/config";
 
 type Wallet = { address: string; held: number; last_checked_at: string };
 type Status = { enabled: boolean; wallets: Wallet[]; held: number; plan: "host" | "pro" | null; warning?: string };
@@ -56,7 +56,7 @@ export function HerEraPanel({
     }).then((r) => r.json()).catch(() => ({ error: "Network hiccup. Try again." }));
     if (r.error) setMsg({ ok: false, text: r.error });
     else {
-      const plan = r.plan === "pro" ? "Pro is free" : r.plan === "host" ? "Host is free" : "No HER ERA in that wallet yet";
+      const plan = r.plan ? "Everything is unlocked" : "No HER ERA in that wallet yet";
       setMsg({ ok: true, text: r.warning ?? (r.plan ? `Linked. ${plan} with ${r.held} HER ERA.` : "Linked. No HER ERA in that wallet yet.") });
       setManual(false);
       setSig("");
@@ -102,7 +102,7 @@ export function HerEraPanel({
             Hold to <em className="italic" style={{ color: "var(--accent)" }}>unlock.</em>
           </h2>
           <p className="mt-2 text-sm max-w-xl" style={{ color: "color-mix(in srgb, var(--text) 80%, transparent)" }}>
-            Hold {HOLD_ACCESS.host} HER ERA and Host is free. Hold {HOLD_ACCESS.pro} and Pro is free, for as long as they stay in your wallet.
+            HER ERA is an NFT on Ethereum. Hold {HOLD_TO_UNLOCK} in a wallet you link here and the whole Tapped In plan is free, for as long as it stays there.
           </p>
         </div>
         <div className="flex -space-x-6">
@@ -115,10 +115,8 @@ export function HerEraPanel({
       <div className="p-6 sm:p-8 space-y-6">
         {plan && (
           <div className="rounded-xl p-4 text-sm" style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" }}>
-            <b>{plan === "pro" ? "Pro" : "Host"} is free with your {held} HER ERA.</b>{" "}
-            <span className="muted">
-              {plan === "host" ? `Hold ${HOLD_ACCESS.pro} for Pro.` : "You're on Pro."} If you sell or move them, this drops with them. We check daily.
-            </span>
+            <b>Everything is free with your HER ERA.</b>{" "}
+            <span className="muted">If you sell or move it, this drops with it. We check daily.</span>
           </div>
         )}
 

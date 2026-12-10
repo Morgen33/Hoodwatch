@@ -1,36 +1,41 @@
 /* eslint-disable @next/next/no-img-element */
-import { HER_ERA, HOLD_ACCESS, NW3WD, herEraArt } from "@/lib/herera/config";
+import { HER_ERA, HOLD_TO_UNLOCK, NW3WD, herEraArt } from "@/lib/herera/config";
+import { SignInButton } from "@/components/SignInButton";
 
 const ART = [1, 2, 3, 4];
 
 /** "Hold HER ERA": what a HER ERA gets you in Tapped In, with the live minted count. */
-export function MintSection({ minted, verifyHref }: { minted: number | null; verifyHref: string }) {
+/** verifyHref: where a signed-in holder links their wallet; null when signed out (the button signs them in first). */
+export function MintSection({ minted, verifyHref }: { minted: number | null; verifyHref: string | null }) {
   const left = minted == null ? null : Math.max(0, HER_ERA.maxSupply - minted);
   const pct = minted == null ? 0 : Math.min(100, (minted / HER_ERA.maxSupply) * 100);
   const nf = (n: number) => n.toLocaleString("en-US");
 
-  const tiers: [string, string, string][] = [
-    [`Hold ${HOLD_ACCESS.host}`, "Host, free", "For as long as at least one HER ERA stays in your wallet. Minted or bought, it counts."],
-    [`Hold ${HOLD_ACCESS.pro}`, "Pro, free", "Sponsor reports, tags and the embed included, for as long as you hold three."],
+  const lo = Math.min(...HER_ERA.phasePrices);
+  const hi = Math.max(...HER_ERA.phasePrices);
+  const steps: [string, string][] = [
+    ["Get one", `Mint one (about $${lo}–$${hi} in ETH depending on the mint phase, plus fees) or buy one from someone who has it.`],
+    ["Link your wallet", "In Plan & billing, sign a free message to prove the wallet is yours. No transaction, no gas, and we can never move anything."],
+    ["Everything unlocks", "The whole Tapped In plan, free, for as long as at least one HER ERA stays in that wallet."],
   ];
 
   return (
     <section id="mint" className="hero-wash grain scroll-mt-6">
       <div className="mx-auto max-w-6xl px-5 py-20 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center">
         <div>
-          <div className="eyebrow">Pay, or hold</div>
+          <div className="eyebrow">The other way in</div>
           <h2 className="mt-4 font-display text-5xl sm:text-6xl leading-[0.95] tracking-tight">
             Hold <em className="italic" style={{ color: "var(--accent)" }}>HER ERA</em>,<br /> unlock Tapped In.
           </h2>
           <p className="mt-5 max-w-xl text-lg" style={{ color: "color-mix(in srgb, var(--text) 80%, transparent)" }}>
-            HER ERA is {nf(HER_ERA.maxSupply)} portraits by LN, made for {NW3WD.name}. Hold one and Host is free.
-            Hold three and Pro is free, for as long as they stay in your wallet.
+            HER ERA is an NFT collection on Ethereum: {nf(HER_ERA.maxSupply)} portraits by LN, made for {NW3WD.name}.
+            Hold {HOLD_TO_UNLOCK} and you get the whole Tapped In plan free, for as long as you keep it.
           </p>
 
           <div className="mt-8 space-y-3">
-            {tiers.map(([k, title, body]) => (
-              <div key={k} className="flex gap-4 items-start rounded-2xl p-4" style={{ background: "rgba(248,242,239,.06)", border: "1px solid rgba(248,242,239,.12)" }}>
-                <div className="font-display text-sm italic whitespace-nowrap pt-0.5 w-20 shrink-0" style={{ color: "var(--accent)" }}>{k}</div>
+            {steps.map(([title, body], i) => (
+              <div key={title} className="flex gap-4 items-start rounded-2xl p-4" style={{ background: "rgba(248,242,239,.06)", border: "1px solid rgba(248,242,239,.12)" }}>
+                <div className="font-display text-2xl italic leading-none w-6 shrink-0" style={{ color: "var(--accent)" }}>{i + 1}</div>
                 <div>
                   <div className="font-bold">{title}</div>
                   <div className="text-sm muted mt-0.5">{body}</div>
@@ -55,11 +60,15 @@ export function MintSection({ minted, verifyHref }: { minted: number | null; ver
 
           <div className="mt-8 flex flex-wrap gap-3">
             <a className="btn btn-primary" href={HER_ERA.mintUrl} target="_blank" rel="noreferrer">Mint HER ERA ↗</a>
-            <a className="btn btn-outline" href={verifyHref}>Already hold one? Verify it</a>
+            {verifyHref ? (
+              <a className="btn btn-outline" href={verifyHref}>Already hold one? Link your wallet</a>
+            ) : (
+              <div className="w-auto"><SignInButton next="/dashboard/billing#mint" label="Already hold one? Sign in to link it" primary={false} /></div>
+            )}
           </div>
           <p className="mt-4 text-xs muted max-w-xl">
-            Each token can only unlock one Tapped In account at a time. Linking a wallet is a free signature, no
-            transaction. If you sell or move a piece, that access goes with it. We check daily.
+            Each token unlocks one Tapped In account at a time. If you sell or move it, the access goes with it. We check daily.
+            Owning an NFT is optional: subscribing gets you exactly the same plan.
           </p>
         </div>
 

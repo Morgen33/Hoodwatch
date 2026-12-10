@@ -1,6 +1,4 @@
 import type Stripe from "stripe";
-import type { PaidPlan } from "./plans";
-import { LOOKUP_KEY } from "./stripe";
 
 export type CodeProblem = "used" | "unknown" | "expired" | "inactive" | "slow" | "notyours";
 
@@ -49,28 +47,15 @@ export async function checkCode(stripe: Stripe, typed: string): Promise<CodeChec
   return { ok: true, promo, coupon };
 }
 
-/** 100% off, forever: nothing is ever due, so no card and no trial. */
-export function isFreeForever(coupon: Stripe.Coupon) {
-  return coupon.valid && coupon.duration === "forever" && (coupon.percent_off ?? 0) >= 100;
+/**
+ * A free code: 100% off, either forever (e.g. TAPPEDIN_FREE) or for a set number of months (e.g. TAPPEDIN_FREE_1Y, 12 months).
+ * Nothing is due while it lasts, so no card and no trial. When a time-limited one runs out, the plan needs a card or it ends.
+ */
+export function isFreeCoupon(coupon: Stripe.Coupon) {
+  return (coupon.percent_off ?? 0) >= 100 && (coupon.duration === "forever" || coupon.duration === "repeating");
 }
 
-/**
- * The plan a code unlocks. A `plan` tag on the code (or its coupon) wins. Otherwise, a coupon limited to the Host product
- * gives Host, and anything that covers Pro gives Pro, so nobody has to pick.
- */
-export async function planForCode(stripe: Stripe, promo: Stripe.PromotionCode, coupon: Stripe.Coupon): Promise<PaidPlan> {
-  const tag = promo.metadata?.plan || coupon.metadata?.plan;
-  if (tag === "host" || tag === "pro") return tag;
-  const products = coupon.applies_to?.products;
-  if (!products?.length) return "pro";
-  const { data } = await stripe.prices.list({ lookup_keys: [LOOKUP_KEY.host, LOOKUP_KEY.pro], active: true, limit: 2 });
-  const productOf = (key: string) => {
-    const p = data.find((x) => x.lookup_key === key)?.product;
-    return typeof p === "string" ? p : p?.id;
-  };
-  const proProduct = productOf(LOOKUP_KEY.pro);
-  if (proProduct && products.includes(proProduct)) return "pro";
-  const hostProduct = productOf(LOOKUP_KEY.host);
-  if (hostProduct && products.includes(hostProduct)) return "host";
-  return "pro";
+/** Same as isFreeCoupon, plus the code can still be redeemed. Used before applying a code. */
+export function isRedeemableFreeCoupon(coupon: Stripe.Coupon) {
+  return coupon.valid && isFreeCoupon(coupon);
 }
