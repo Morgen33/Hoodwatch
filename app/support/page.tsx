@@ -14,7 +14,7 @@ const HELP: [string, React.ReactNode][] = [
     <>That&apos;s the Free view. The leaderboard, who reacted, giveaways and Post to Jumbotron come with the full plan (free trial, subscription or one HER ERA). If you already unlocked it, check that the key in the extension is from the same X account, then press &quot;Already upgraded? Check again&quot; in the panel or reload x.com.</>,
   ],
   [
-    "I have a promo code",
+    "Where do promo codes go?",
     <>Start the free trial or subscribe from <Link className="link" href="/dashboard/billing">Plan &amp; billing</Link>, then type the code in &quot;Add promotion code&quot; on Stripe&apos;s checkout page. If someone sent you a link with the code in it, the code is already filled in.</>,
   ],
   [
