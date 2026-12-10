@@ -290,6 +290,39 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <p className="mt-6 text-sm muted">Still stuck? <Link className="link" href="/support">Support</Link> has the common fixes and a way to reach us.</p>
       </section>
 
+      <section id="friends" className="mx-auto max-w-6xl px-5 pb-20 scroll-mt-6">
+        <div className="card p-6 sm:p-10">
+          <div className="eyebrow">Friends of Tapped In</div>
+          <h2 className="mt-3 font-display text-3xl sm:text-4xl tracking-tight">
+            Want your Spaces remembered? Check out Re:Cap.
+          </h2>
+          <div className="mt-5 grid gap-6 md:grid-cols-2 max-w-5xl text-sm leading-relaxed">
+            <p>
+              <a className="link" href="https://recapspaces.com/" target="_blank" rel="noopener noreferrer">Re:Cap</a>{" "}
+              turns X Spaces into written recaps you can actually read. Each one has a one-minute TL;DR, timestamped
+              highlights, quotes you can press play on, and every speaker credited by name. They&apos;ve already recapped
+              over 950 Spaces, and reading them is free with no account. Dan of Brokenreality built it because he kept
+              missing the Spaces he loved.
+            </p>
+            <p>
+              <b>Hosting?</b> Their{" "}
+              <a className="link" href="https://recapspaces.com/soundboard/" target="_blank" rel="noopener noreferrer">Soundboard</a>{" "}
+              puts 36 sound pads on your keyboard right next to your Space on x.com. You can play your best lines into the
+              room, clip the last 30 seconds live, and run a music bed underneath. It&apos;s $6 a month and runs in Chrome
+              on a computer.
+            </p>
+          </div>
+          <p className="mt-6 text-base leading-relaxed">
+            Tapped In shows you who&apos;s in the room. Re:Cap makes sure what they said doesn&apos;t disappear. They go great together.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <a className="btn btn-primary" href="https://recapspaces.com/" target="_blank" rel="noopener noreferrer">Visit Re:Cap</a>
+            <a className="btn" href="https://recapspaces.com/soundboard/" target="_blank" rel="noopener noreferrer">See the Soundboard</a>
+            <a className="btn" href="https://x.com/recap_spaces" target="_blank" rel="noopener noreferrer">Follow @recap_spaces</a>
+          </div>
+        </div>
+      </section>
+
       <SiteFooter />
     </main>
   );
