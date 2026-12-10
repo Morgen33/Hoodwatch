@@ -7,7 +7,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { findEmptySpaces } from "@/lib/empty-spaces";
 import { RemoveEmptyButton } from "./RemoveEmptyButton";
-import { can } from "@/lib/billing/entitlements";
+import { getEntitlement } from "@/lib/billing/entitlements";
+import { planAllows } from "@/lib/billing/plans";
+import { TrialNotice } from "@/components/billing/TrialNotice";
+import { FirstRunCard } from "@/components/billing/FirstRunCard";
 import { FREE_SPACE_LIMIT } from "@/lib/billing/plans";
 
 const LIST_LIMIT = 100;
@@ -32,7 +35,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
   const removed = typeof sp.removed === "string" ? Number(sp.removed) : null;
   const cleanupError = typeof sp.cleanup_error === "string" ? sp.cleanup_error : null;
   // Free plan: the latest few Spaces only. Everything stays in the database and comes back on upgrade.
-  const fullHistory = await can("history");
+  const ent = await getEntitlement();
+  const fullHistory = planAllows(ent.plan, "history");
 
   const [{ data: spaces }, { data: profile }, { count: regularsCount }, t, empty] = await Promise.all([
     supabase
@@ -75,6 +79,9 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         {empty.length > 0 && <RemoveEmptyButton count={empty.length} action={removeEmpty} />}
       </div>
 
+      {ent.billedPlan === "free" && ent.enforced && <FirstRunCard hasKey={hasKey} />}
+      {ent.billedPlan !== "free" && <TrialNotice e={ent} showLink />}
+
       {removed != null && !cleanupError && (
         <div className="card text-sm">Removed {fmtNum(removed)} empty Space{removed === 1 ? "" : "s"}.</div>
       )}
@@ -98,9 +105,9 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         <div className="card">
           <h2 className="font-bold text-lg">No Spaces yet — let&apos;s get you set up</h2>
           <ol className="mt-3 space-y-2 text-sm">
-            <li>{hasKey ? "✅" : "1."} <Link className="link" href="/dashboard/extension">Get your extension key</Link></li>
-            <li>2. Install the Tapped In extension and paste the key in</li>
-            <li>3. Open any Space on x.com and hit Start listening — it shows up here live</li>
+            <li>1. <Link className="link" href="/dashboard/extension">Download the extension and load it in Chrome</Link></li>
+            <li>{hasKey ? "✅" : "2."} Get your key on the <Link className="link" href="/dashboard/extension">Extension</Link> page and paste it into the extension</li>
+            <li>3. Open any Space on x.com in Chrome. It shows up here live.</li>
           </ol>
         </div>
       ) : (

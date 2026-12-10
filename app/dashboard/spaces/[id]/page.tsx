@@ -120,7 +120,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
           {planAllows(ent.plan, "exports") ? (
             <DownloadButton id={id} />
           ) : (
-            <Link className="btn" href="/dashboard/billing" title="Download is on the Host plan">Download 🔒</Link>
+            <Link className="btn" href="/dashboard/billing" title="Download comes with the full plan">Download 🔒</Link>
           )}
           <Link className="btn" href={`/dashboard/spaces/${id}/recap`}>Recap pack</Link>
           <Link className="btn" href={`/dashboard/sponsors?spaces=${id}`}>Sponsor report</Link>
@@ -151,7 +151,7 @@ export default async function SpacePage({ params }: PageProps<"/dashboard/spaces
               {planAllows(ent.plan, "embed") ? (
                 <EmbedCode origin={origin} slug={space.share_slug!} />
               ) : (
-                <p className="text-xs muted">🔒 Embedding this leaderboard on your own site or stream is on Pro. <Link className="link" href="/dashboard/billing">See plans</Link></p>
+                <p className="text-xs muted">🔒 Embedding this leaderboard on your own site or stream comes with the full plan. <Link className="link" href="/dashboard/billing">See plans</Link></p>
               )}
             </div>
           </>
