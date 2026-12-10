@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { refreshHolder } from "@/lib/herera/holder";
 
-// Daily: re-check every linked wallet so free Host or Pro only lasts while someone still holds enough HER ERA.
+// Daily: re-check every linked wallet so the free plan only lasts while someone still holds a HER ERA.
 // Vercel Cron sends "Authorization: Bearer $CRON_SECRET"; without that secret set, this does nothing.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;

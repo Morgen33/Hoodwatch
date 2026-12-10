@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { getUser } from "@/lib/supabase/server";
 import { getStripe } from "@/lib/billing/stripe";
 
-// Sends the host to Stripe's customer portal to change plan, update their card or cancel.
+// Sends the host to Stripe's customer portal to add or update their card, see invoices or cancel.
+// flow=card opens straight on "add a payment method", which is how a trial is kept past its last day.
 export async function POST(req: Request) {
   const origin = new URL(req.url).origin;
+  const form = await req.formData().catch(() => null);
+  const cardFlow = String(form?.get("flow") ?? "") === "card";
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.redirect(`${origin}/`, 303);
   const stripe = getStripe();
@@ -14,7 +17,7 @@ export async function POST(req: Request) {
   if (!sub?.stripe_customer_id) return NextResponse.redirect(`${origin}/dashboard/billing?portal=none`, 303);
 
   try {
-    // Our portal setup (cancel at period end, update card, switch Host/Pro) is tagged metadata.app = "tappedin".
+    // Our portal setup (cancel at period end, update card; one plan, so no switching) is tagged metadata.app = "tappedin".
     // STRIPE_PORTAL_CONFIGURATION overrides it; with neither, Stripe's default portal settings are used.
     let configuration = process.env.STRIPE_PORTAL_CONFIGURATION || null;
     if (!configuration) {
@@ -25,6 +28,7 @@ export async function POST(req: Request) {
       customer: sub.stripe_customer_id,
       return_url: `${origin}/dashboard/billing`,
       ...(configuration ? { configuration } : {}),
+      ...(cardFlow ? { flow_data: { type: "payment_method_update" as const, after_completion: { type: "redirect" as const, redirect: { return_url: `${origin}/dashboard/billing?card=added` } } } } : {}),
     });
     return NextResponse.redirect(session.url, 303);
   } catch (e) {

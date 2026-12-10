@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/supabase/server";
-import { getStripe, priceIdFor } from "@/lib/billing/stripe";
+import { getStripe, priceId } from "@/lib/billing/stripe";
 import { ensureCustomer } from "@/lib/billing/customer";
-import { checkCode, isFreeForever, planForCode } from "@/lib/billing/codes";
+import { checkCode, isRedeemableFreeCoupon } from "@/lib/billing/codes";
 import { syncSubscription } from "@/lib/billing/sync";
 import { LIVE_STATUSES, TRIAL_DAYS } from "@/lib/billing/plans";
 import { allow, clientIp } from "@/lib/ratelimit";
@@ -11,14 +11,14 @@ import { allow, clientIp } from "@/lib/ratelimit";
 const PER_USER = { max: 8, windowSeconds: 60 * 60 };
 const PER_IP = { max: 20, windowSeconds: 60 * 60 };
 
-// The "I have a code" path. The code is checked before anything else happens, and it decides the plan.
-// A free code (100% off, forever) unlocks right here: the subscription is created directly, no Stripe page, no card.
-// Anything less than free goes to Stripe Checkout with the code already applied.
+// Kept for old links and forms only; the site no longer shows a separate code box. Codes are typed into Stripe Checkout
+// (or pre-applied from a ?promo= link by /api/billing/checkout). A free code (100% off, forever or for a set time) unlocks
+// right here with no card; anything less than free goes to Stripe Checkout with the code already applied.
 async function handle(req: Request, typed: string) {
   const origin = new URL(req.url).origin;
   const code = typed.trim().slice(0, 64);
   const back = (q: string) =>
-    NextResponse.redirect(`${origin}/dashboard/billing?${q}${code ? `&promo=${encodeURIComponent(code)}` : ""}#code`, 303);
+    NextResponse.redirect(`${origin}/dashboard/billing?${q}${code ? `&promo=${encodeURIComponent(code)}` : ""}`, 303);
 
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.redirect(`${origin}/?signin=1#pricing`, 303);
@@ -50,12 +50,12 @@ async function handle(req: Request, typed: string) {
       const { data: profile } = await supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle();
       if (String(profile?.x_handle ?? "").toLowerCase() !== forHandle) return back("code=notyours");
     }
-    const plan = await planForCode(stripe, promo, coupon);
+    const plan = "pro" as const;
     const customerId = await ensureCustomer(stripe, supabase, user, sub?.stripe_customer_id, plan);
-    const price = await priceIdFor(stripe, plan);
+    const price = await priceId(stripe);
 
-    if (isFreeForever(coupon)) {
-      // $0 forever: the first invoice is $0 and pays itself, so the plan is active straight away.
+    if (isRedeemableFreeCoupon(coupon)) {
+      // $0 while the code lasts: the first invoice is $0 and pays itself, so the plan is active straight away.
       const created = await stripe.subscriptions.create({
         customer: customerId,
         items: [{ price }],
@@ -76,7 +76,7 @@ async function handle(req: Request, typed: string) {
       payment_method_collection: "if_required",
       subscription_data: {
         ...(useTrial
-          ? { trial_period_days: TRIAL_DAYS[plan], trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }
+          ? { trial_period_days: TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }
           : {}),
         metadata: { user_id: user.id, plan },
       },

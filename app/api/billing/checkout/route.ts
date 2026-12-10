@@ -1,27 +1,38 @@
 import { NextResponse } from "next/server";
+import type Stripe from "stripe";
 import { getUser } from "@/lib/supabase/server";
-import { getStripe, priceIdFor } from "@/lib/billing/stripe";
+import { getStripe, priceId } from "@/lib/billing/stripe";
 import { ensureCustomer } from "@/lib/billing/customer";
-import { LIVE_STATUSES, TRIAL_DAYS, type PaidPlan } from "@/lib/billing/plans";
+import { checkCode, isRedeemableFreeCoupon } from "@/lib/billing/codes";
+import { CARD_UP_FRONT, LIVE_STATUSES, TRIAL_DAYS } from "@/lib/billing/plans";
+import { allow, clientIp } from "@/lib/ratelimit";
 
-// The "Pay" path: Stripe Checkout for Host or Pro, with a free trial the first time.
-// Codes have their own path (/api/billing/redeem), but anyone who types a code on Stripe's page still gets it:
-// payment_method_collection "if_required" means Checkout only asks for a card when something is actually due,
-// so a 100%-off code needs no card. The same setting means trials start without a card; if none is added before
-// the trial ends, the subscription cancels and they drop back to Free (nothing is ever charged without a card).
-export async function POST(req: Request) {
+// The one way to subscribe: Stripe Checkout for the Tapped In plan, with a free trial the first time.
+//
+// Promo codes are typed into Stripe's own "Add promotion code" box (allow_promotion_codes). A ?promo= link pre-applies
+// its code instead, so the person lands on Checkout with it already on.
+//
+// Cards: CARD_UP_FRONT (lib/billing/plans.ts) is the single switch.
+//  - false (default): payment_method_collection "if_required". The trial starts with no card; if none is added before it
+//    ends, the subscription cancels and they're back on Free. Nothing is ever charged without a card.
+//  - true: "always", so the card is charged when the trial ends.
+// A 100%-off code must never need a card either way: a pre-applied free code always uses "if_required" with no trial,
+// and mode=code (the "Got a promo code?" link shown only when CARD_UP_FRONT is on) opens Checkout with "if_required" and
+// no trial, so a typed free code costs $0 and needs no card, while anything else is due today and needs a card.
+// Accepts POST (the billing page's forms) and GET (so "Start free trial" can carry through X sign-in and land here).
+
+const PER_USER = { max: 8, windowSeconds: 60 * 60 };
+const PER_IP = { max: 20, windowSeconds: 60 * 60 };
+
+async function start(req: Request, input: { promo: string; mode: string }) {
   const origin = new URL(req.url).origin;
   const back = (q: string) => NextResponse.redirect(`${origin}/dashboard/billing?${q}`, 303);
-  const form = await req.formData().catch(() => null);
-  const plan: PaidPlan = String(form?.get("plan") ?? "host") === "pro" ? "pro" : "host";
-
-  // Old pages posted a code with the plan. Send it down the code path so it's checked properly first.
-  const promoText = String(form?.get("promo") ?? "").trim();
-  // 307 keeps it a POST with the same form body.
-  if (promoText) return NextResponse.redirect(`${origin}/api/billing/redeem`, 307);
 
   const { supabase, user } = await getUser();
-  if (!user) return NextResponse.redirect(`${origin}/?signin=1#pricing`, 303);
+  if (!user) {
+    const next = `/api/billing/checkout${input.promo ? `?promo=${encodeURIComponent(input.promo)}` : ""}`;
+    return NextResponse.redirect(`${origin}/?signin=1&next=${encodeURIComponent(next)}#pricing`, 303);
+  }
 
   const stripe = getStripe();
   if (!stripe) return back("checkout=not_configured");
@@ -33,28 +44,56 @@ export async function POST(req: Request) {
     .maybeSingle();
 
   if (sub?.comped) return back("checkout=already");
-  // Already paying or trialing: plan changes and cancellations happen in the customer portal.
+  // Already paying or trialing: changes and cancellations happen in the customer portal.
   if (sub?.stripe_subscription_id && LIVE_STATUSES.includes(sub.status)) return back("checkout=already");
 
   try {
-    const customerId = await ensureCustomer(stripe, supabase, user, sub?.stripe_customer_id, plan);
-    // One free trial per host: anyone who has had a subscription before goes straight to paid.
-    const useTrial = !sub?.stripe_subscription_id;
+    // A ?promo= link: check the code and put it on Checkout for them. If it doesn't check out, they still get Checkout
+    // with the promotion code box, so they can see Stripe's own message or type another.
+    let preApplied: { promo: Stripe.PromotionCode; free: boolean } | null = null;
+    const typed = input.promo.trim().slice(0, 64);
+    if (typed) {
+      const [userOk, ipOk] = await Promise.all([
+        allow(`redeem:user:${user.id}`, PER_USER.max, PER_USER.windowSeconds),
+        allow(`redeem:ip:${clientIp(req)}`, PER_IP.max, PER_IP.windowSeconds),
+      ]);
+      if (userOk && ipOk) {
+        const check = await checkCode(stripe, typed);
+        if (check.ok) {
+          // A code made for one X account (metadata x_handle on the promotion code) is only pre-applied for that account.
+          const forHandle = String(check.promo.metadata?.x_handle ?? "").trim().replace(/^@/, "").toLowerCase();
+          let mine = true;
+          if (forHandle) {
+            const { data: profile } = await supabase.from("profiles").select("x_handle").eq("id", user.id).maybeSingle();
+            mine = String(profile?.x_handle ?? "").toLowerCase() === forHandle;
+          }
+          if (mine) preApplied = { promo: check.promo, free: isRedeemableFreeCoupon(check.coupon) };
+        }
+      }
+    }
+
+    const customerId = await ensureCustomer(stripe, supabase, user, sub?.stripe_customer_id, "pro");
+    const codeMode = input.mode === "code";
+    const free = !!preApplied?.free;
+    // One free trial per person, and none when a free code covers it or when they came to type a code.
+    const useTrial = !sub?.stripe_subscription_id && !free && !codeMode;
+    const collection: "if_required" | "always" = free || codeMode || !CARD_UP_FRONT ? "if_required" : "always";
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
       client_reference_id: user.id,
-      line_items: [{ price: await priceIdFor(stripe, plan), quantity: 1 }],
-      allow_promotion_codes: true,
-      payment_method_collection: "if_required",
+      line_items: [{ price: await priceId(stripe), quantity: 1 }],
+      // Stripe allows either a pre-applied discount or the promotion code box, not both.
+      ...(preApplied ? { discounts: [{ promotion_code: preApplied.promo.id }] } : { allow_promotion_codes: true }),
+      payment_method_collection: collection,
       subscription_data: {
         ...(useTrial
-          ? { trial_period_days: TRIAL_DAYS[plan], trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }
+          ? { trial_period_days: TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }
           : {}),
-        metadata: { user_id: user.id, plan },
+        metadata: { user_id: user.id, plan: "pro", ...(preApplied ? { code: preApplied.promo.code } : {}) },
       },
-      metadata: { user_id: user.id, plan },
+      metadata: { user_id: user.id, plan: "pro" },
       integration_identifier: "tappedin-subscribe-qhvzmtra",
       success_url: `${origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
@@ -64,4 +103,14 @@ export async function POST(req: Request) {
     console.error("checkout failed", e instanceof Error ? e.message : String(e));
     return back("checkout=error");
   }
+}
+
+export async function POST(req: Request) {
+  const form = await req.formData().catch(() => null);
+  return start(req, { promo: String(form?.get("promo") ?? form?.get("code") ?? ""), mode: String(form?.get("mode") ?? "") });
+}
+
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams;
+  return start(req, { promo: q.get("promo") ?? "", mode: q.get("mode") ?? "" });
 }
