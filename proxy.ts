@@ -23,8 +23,10 @@ export async function proxy(request: NextRequest) {
 
   if (!data.user && request.nextUrl.pathname.startsWith("/dashboard")) {
     const url = request.nextUrl.clone();
+    // Say why they ended up on the home page, and carry on to where they were going after X sign-in.
+    const next = request.nextUrl.pathname + request.nextUrl.search;
     url.pathname = "/";
-    url.search = "";
+    url.search = `?signin=1&next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
   return response;
