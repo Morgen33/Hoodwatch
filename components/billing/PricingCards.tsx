@@ -1,123 +1,90 @@
 import { SignInButton } from "@/components/SignInButton";
-import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS, type Plan } from "@/lib/billing/plans";
+import { FREE_FEATURES, PAID_FEATURES, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
+import { HOLD_TO_UNLOCK } from "@/lib/herera/config";
 import { PlanButton } from "./PlanButton";
-import { HOLD_ACCESS } from "@/lib/herera/config";
 
 type Props = {
   signedIn: boolean;
-  /** The host's current paid plan, if any, to mark the card. */
-  current?: Plan;
-  /** A code from a ?promo= link. Codes are redeemed on the billing page, so this just points there. */
+  /** True when the signed-in person already has the full plan. */
+  unlocked?: boolean;
+  /** A promo code from a ?promo= link. It is put on Stripe Checkout for them. */
   promo?: string;
 };
 
-const FREE = [
-  "Live emoji counts in the extension, synced to your dashboard",
-  `Your last ${FREE_SPACE_LIMIT} Spaces: leaderboards, emoji totals, timeline`,
-  "Public share page for a Space",
-];
-const HOST = [
-  "Every Space you've ever tracked",
-  "Giveaway picker: random or most-reactions-wins",
-  "Recap pack: shareable images and draft posts",
-  "Community, Compare, Regulars and supporter profiles",
-  "Allowlists and CSV exports",
-  "In the extension: who reacted, the leaderboard, the giveaway picker and Post to Jumbotron",
-];
-const PRO = [
-  "Everything in Host",
-  "Sponsor reports with PDF and CSV",
-  "Sponsor tags that follow you across Spaces",
-  "Embeddable live leaderboard for your site or stream",
-];
+const checkoutHref = (promo?: string) => `/api/billing/checkout${promo ? `?promo=${encodeURIComponent(promo)}` : ""}`;
 
-function List({ items }: { items: string[] }) {
-  return (
-    <ul className="mt-4 space-y-2 text-sm">
-      {items.map((i) => (
-        <li key={i} className="flex gap-2">
-          <span style={{ color: "var(--accent)" }} aria-hidden>✦</span>
-          <span>{i}</span>
-        </li>
-      ))}
-    </ul>
-  );
+function Tick() {
+  return <span style={{ color: "var(--accent)" }} aria-hidden>✦</span>;
 }
 
-export function PricingCards({ signedIn, current, promo }: Props) {
-  const cta = (plan: "host" | "pro", label: string, primary?: boolean) =>
-    signedIn ? (
-      <PlanButton plan={plan} primary={primary}>{label}</PlanButton>
-    ) : (
-      <SignInButton next="/dashboard/billing" label={label} />
-    );
-
-  const codeHref = `/dashboard/billing${promo ? `?promo=${encodeURIComponent(promo)}` : ""}#code`;
+/** Free next to the full plan, with every paid feature spelled out. Used on the landing page. */
+export function PricingCards({ signedIn, unlocked, promo }: Props) {
+  const trialLabel = `Start ${TRIAL_DAYS} days free`;
+  const startTrial = signedIn ? (
+    <PlanButton primary promo={promo}>{trialLabel}</PlanButton>
+  ) : (
+    // Signing in carries straight on to Stripe Checkout, so this button really does start the trial.
+    <SignInButton next={checkoutHref(promo)} label={`Sign in with X and start ${TRIAL_DAYS} days free`} />
+  );
 
   return (
     <div className="space-y-4">
-    {promo && (
-      <div className="card text-sm flex flex-wrap items-center gap-3">
-        <span>You have a code: <b className="font-mono">{promo}</b>. It picks the plan for you, so skip the buttons below.</span>
-        {signedIn ? (
-          <a className="btn btn-primary ml-auto" href={codeHref}>Use my code</a>
-        ) : (
-          <span className="ml-auto"><SignInButton next={codeHref} label="Sign in with X to use it" /></span>
-        )}
-      </div>
-    )}
-    <div className="grid gap-4 lg:grid-cols-3 items-stretch">
-      <div className="card flex flex-col">
-        <div className="label">Free</div>
-        <div className="mt-2 font-display text-5xl">$0</div>
-        <p className="text-sm muted mt-1">Kick the tires. Also where you land if a trial ends without a plan.</p>
-        <List items={FREE} />
-        <div className="mt-auto pt-6">
-          {signedIn ? (
-            <div className="text-sm muted text-center">{current === "free" ? "You're here now" : "Included with every account"}</div>
-          ) : (
-            <SignInButton next="/dashboard" label="Start free with X" />
-          )}
+      {promo && (
+        <div className="card text-sm flex flex-wrap items-center gap-3" style={{ borderColor: "var(--accent)" }}>
+          <span>
+            Your promo code <b className="font-mono">{promo}</b> will be filled in for you at checkout.
+          </span>
         </div>
-      </div>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr] items-stretch">
+        <div className="card flex flex-col">
+          <div className="label">Free</div>
+          <div className="mt-2 font-display text-5xl">$0</div>
+          <p className="text-sm muted mt-1">Try it on a real Space. Also where you land if a trial ends without a card.</p>
+          <ul className="mt-4 space-y-2 text-sm">
+            {FREE_FEATURES.map((f) => (
+              <li key={f} className="flex gap-2"><Tick /><span>{f}</span></li>
+            ))}
+          </ul>
+          <p className="mt-4 text-xs muted">
+            Free doesn&apos;t include the leaderboard, who-reacted feed or giveaways in the extension. Those are on the full plan.
+          </p>
+          <div className="mt-auto pt-6">
+            {signedIn ? (
+              <div className="text-sm muted text-center">{unlocked ? "Included with your plan" : "You're on Free now"}</div>
+            ) : (
+              <SignInButton next="/dashboard" label="Start on Free" primary={false} />
+            )}
+          </div>
+        </div>
 
-      <div className="card flex flex-col relative" style={{ borderColor: "var(--accent)" }}>
-        <div className="flex items-center gap-2">
-          <div className="label">Host</div>
-          {current === "host" && <span className="pill pill-live">your plan</span>}
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="font-display text-5xl">${PRICE.host}</span>
-          <span className="muted">/month</span>
-        </div>
-        <p className="text-sm muted mt-1">For anyone running Spaces regularly and giving stuff away.</p>
-        <List items={HOST} />
-        <p className="mt-3 text-xs muted">
-          Or hold {HOLD_ACCESS.host} HER ERA and Host is free, for as long as you hold it.{" "}
-          <a className="link" href="#mint">How holding works</a>
-        </p>
-        <div className="mt-auto pt-5">
-          {cta("host", `Start ${TRIAL_DAYS.host}-day free trial`, true)}
+        <div className="card flex flex-col" style={{ borderColor: "var(--accent)" }}>
+          <div className="flex items-center gap-2">
+            <div className="label">Tapped In · everything included</div>
+            {unlocked && <span className="pill pill-live">your plan</span>}
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-display text-5xl">${PRICE}</span>
+            <span className="muted">/month</span>
+          </div>
+          <p className="text-sm mt-1">{TRIAL_SENTENCE}</p>
+          <h3 className="mt-5 font-display text-xl">What you get with the full account</h3>
+          <ul className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 text-sm">
+            {PAID_FEATURES.map(([t, d]) => (
+              <li key={t} className="flex gap-2">
+                <Tick />
+                <span><b>{t}.</b> <span className="muted">{d}</span></span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-auto pt-6 space-y-3">
+            {!unlocked && startTrial}
+            <p className="text-xs muted text-center">
+              Got a promo code? Add it at checkout. Or <a className="link" href="#mint">hold {HOLD_TO_UNLOCK} HER ERA</a> and all of this is free.
+            </p>
+          </div>
         </div>
       </div>
-
-      <div className="card flex flex-col">
-        <div className="flex items-center gap-2">
-          <div className="label">Pro</div>
-          {current === "pro" && <span className="pill pill-live">your plan</span>}
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="font-display text-5xl">${PRICE.pro}</span>
-          <span className="muted">/month</span>
-        </div>
-        <p className="text-sm muted mt-1">For hosts with sponsors who want receipts. One deal covers the year.</p>
-        <List items={PRO} />
-        <p className="mt-3 text-xs muted">
-          Or hold {HOLD_ACCESS.pro} HER ERA and Pro is free, for as long as you hold them. <a className="link" href="#mint">How holding works</a>
-        </p>
-        <div className="mt-auto pt-6">{cta("pro", `Start ${TRIAL_DAYS.pro}-day free trial`)}</div>
-      </div>
-    </div>
     </div>
   );
 }

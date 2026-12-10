@@ -1,51 +1,30 @@
 import type { ReactNode } from "react";
 
-/** Posts to our checkout route, which redirects to Stripe Checkout. */
-export function PlanButton({ plan, children, primary }: { plan: "host" | "pro"; children: ReactNode; primary?: boolean }) {
+/** Posts to our checkout route, which redirects to Stripe Checkout for the Tapped In plan. A promo code, if passed, is pre-applied. */
+export function PlanButton({ children, primary, promo, mode }: { children: ReactNode; primary?: boolean; promo?: string; mode?: "code" }) {
   return (
     <form action="/api/billing/checkout" method="post">
-      <input type="hidden" name="plan" value={plan} />
+      {promo && <input type="hidden" name="promo" value={promo} />}
+      {mode && <input type="hidden" name="mode" value={mode} />}
       <button className={`btn ${primary ? "btn-primary" : ""} w-full justify-center`}>{children}</button>
     </form>
   );
 }
 
-/** The "I have a code" path: one field, one button. The code picks the plan. */
-export function CodeForm({ defaultCode, error }: { defaultCode?: string; error?: string | null }) {
+export function PortalButton({ children = "Manage billing", primary }: { children?: ReactNode; primary?: boolean }) {
   return (
-    <form action="/api/billing/redeem" method="post" className="space-y-2">
-      <label className="block">
-        <span className="label">Your code</span>
-        <div className="mt-1 flex flex-col sm:flex-row gap-2">
-          <input
-            name="code"
-            defaultValue={defaultCode}
-            required
-            maxLength={64}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            className="input font-mono uppercase"
-            placeholder="e.g. TAPPEDINJANE"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "code-error" : undefined}
-          />
-          <button className="btn btn-primary shrink-0">Unlock with code</button>
-        </div>
-      </label>
-      {error && (
-        <p id="code-error" role="alert" className="text-sm" style={{ color: "var(--hot)" }}>
-          {error}
-        </p>
-      )}
+    <form action="/api/billing/portal" method="post">
+      <button className={`btn ${primary ? "btn-primary" : ""}`}>{children}</button>
     </form>
   );
 }
 
-export function PortalButton({ children = "Manage subscription" }: { children?: ReactNode }) {
+/** Opens Stripe's portal straight on "add a card", so a trial (or a year-long code) carries on when it ends. */
+export function AddCardButton({ children = "Add a card", primary = true }: { children?: ReactNode; primary?: boolean }) {
   return (
     <form action="/api/billing/portal" method="post">
-      <button className="btn">{children}</button>
+      <input type="hidden" name="flow" value="card" />
+      <button className={`btn ${primary ? "btn-primary" : ""}`}>{children}</button>
     </form>
   );
 }
