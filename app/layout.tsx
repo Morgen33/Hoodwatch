@@ -9,6 +9,7 @@ const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
 const geistMono = GeistMono;
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://tappedin.fun"),
   title: "Tapped In: see who's reacting in your X Spaces",
   description: "Count every reaction in your X Spaces by account: top supporters, fair giveaways, recaps and sponsor reports.",
   applicationName: "Tapped In",
