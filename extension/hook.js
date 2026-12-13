@@ -1,4 +1,974 @@
-[... earlier output omitted: 971 lines, 49179 characters dropped from the start ...]
+// Runs in the page (MAIN world) so it can see the Space's chat websocket.
+// Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
+(function () {
+  "use strict";
+  console.log("[TappedIn] loaded v1.22.0");
+  if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
+
+  const TAG = "__hoodwatch__";
+  const VERSION = "tappedin-1.22.0";
+
+  // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
+  const DEBUG_KEY = "tappedin-debug";
+  let debug = false;
+  try { debug = localStorage.getItem(DEBUG_KEY) === "1"; } catch { /* storage blocked */ }
+  const diag = { sockets: [], unparsed: [], fetches: [], dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
+  const ring = (arr, item, max) => { arr.push(item); if (arr.length > max) arr.shift(); };
+  const dlog = (...a) => { if (debug) console.log("%c[TappedIn]", "color:#c6ff3d;background:#0b0b0d;padding:1px 4px", ...a); };
+  const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed", tabPicked: false,
+    // What this key's owner gets. Starts on the Free view (live emoji counts only) until Tapped In answers; the background fills it in.
+    plan: { plan: "free", state: "pending", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/#pricing" } };
+  const can = (f) => !!(state.plan && state.plan.features && state.plan.features[f] === true);
+  const give = { mode: "all", emoji: "👏", excludeMe: true, excludeCohosts: true, extra: "", busy: false, rolling: false, rollHandle: null, winner: null, history: [], error: "", copied: false };
+
+  const safe = (t) => { if (t && typeof t === "object") return t; try { return JSON.parse(t); } catch { return null; } };
+  const post = (type, data) => window.postMessage({ [TAG]: true, dir: "out", type, data }, "*");
+
+  // ---------- id -> @handle directory ----------
+  // Some reactions arrive with only an account id. We learn id->handle pairs from chat frames that do carry a
+  // handle and from the Space participant list X loads on the page, then fill the gaps (here and on the dashboard).
+  const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+  const ids = new Map();
+  const unresolvedSamples = []; // raw frames for reactions we couldn't name (for the debug button)
+
+  function remember(id, username, displayName) {
+    if (id == null || !username || !HANDLE.test(username)) return;
+    const k = String(id);
+    const prev = ids.get(k);
+    if (prev && prev.username === username) return;
+    if (ids.size > 20000) ids.clear();
+    ids.set(k, { username, displayName: displayName || null });
+    if (state.room) post("name", { room: state.room, userId: k, username, displayName: displayName || null });
+    backfillLocal(k, username, displayName);
+  }
+
+  function lookup(...keys) {
+    for (const k of keys) if (k != null && ids.has(String(k))) return ids.get(String(k));
+    return null;
+  }
+
+  function backfillLocal(id, username, displayName) {
+    let changed = false;
+    for (const r of state.feed) {
+      if (!r.username && r.userId === id) { r.username = username; r.displayName = r.displayName || displayName || null; changed = true; }
+    }
+    const old = state.board.get("id:" + id);
+    if (old) {
+      state.board.delete("id:" + id);
+      const cur = state.board.get(username.toLowerCase());
+      if (cur) { cur.total += old.total; for (const [e, n] of Object.entries(old.emojis || {})) cur.emojis[e] = (cur.emojis[e] || 0) + n; }
+      else state.board.set(username.toLowerCase(), { ...old, username, displayName: old.displayName || displayName || null });
+      changed = true;
+    }
+    if (changed) render();
+  }
+
+  // Walk JSON the page fetched about the Space and pick out every participant we can.
+  function learn(json) {
+    let budget = 20000;
+    (function walk(o, depth) {
+      if (!o || typeof o !== "object" || depth > 14 || --budget < 0) return;
+      if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
+      if (o.metadata && typeof o.metadata === "object" && o.metadata.rest_id && typeof o.metadata.title === "string") spaceMeta(o);
+      if (o.twitter_screen_name) {
+        const rest = o.user_results && o.user_results.rest_id;
+        remember(rest, o.twitter_screen_name, o.display_name);
+        remember(o.periscope_user_id, o.twitter_screen_name, o.display_name);
+        remember(o.user_id, o.twitter_screen_name, o.display_name);
+      }
+      if (o.rest_id) {
+        const sn = (o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name);
+        const nm = (o.core && o.core.name) || (o.legacy && o.legacy.name);
+        if (sn) remember(o.rest_id, sn, nm);
+      }
+      if (o.twitter_id && o.username) remember(o.twitter_id, o.username, o.display_name || o.displayName);
+      // newer/flatter user shapes: {rest_id|id_str|user_id_str, screen_name, name}
+      if (o.screen_name && typeof o.screen_name === "string") remember(o.id_str || o.user_id_str || o.rest_id, o.screen_name, o.name);
+      for (const k in o) walk(o[k], depth + 1);
+    })(json, 0);
+  }
+
+  // X's Space info (AudioSpaceById): the real title, who's hosting, and whether it has ended.
+  const metas = new Map();
+  function spaceMeta(space) {
+    const m = space.metadata;
+    const person = (x) => {
+      if (!x) return null;
+      const r = x.user_results && x.user_results.result;
+      const handle = x.twitter_screen_name || (r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name))) || null;
+      if (!handle) return null;
+      return {
+        handle,
+        name: x.display_name || (r && ((r.core && r.core.name) || (r.legacy && r.legacy.name))) || null,
+        avatar: x.avatar_url || (r && ((r.avatar && r.avatar.image_url) || (r.legacy && r.legacy.profile_image_url_https))) || null,
+      };
+    };
+    const c = m.creator_results && m.creator_results.result;
+    const creator = c ? person({ user_results: { result: c } }) : null;
+    const parts = space.participants || {};
+    const admins = (parts.admins || []).map(person).filter(Boolean);
+    const speakers = (parts.speakers || []).map(person).filter(Boolean);
+    const host = creator || admins[0] || null;
+    const cohosts = admins.filter((a) => !host || a.handle.toLowerCase() !== host.handle.toLowerCase());
+    const num = (v) => (typeof v === "number" ? v : v != null && /^\d+$/.test(String(v)) ? Number(v) : null);
+    const meta = {
+      title: String(m.title || "").slice(0, 200) || null,
+      host_handle: host && host.handle, host_name: host && host.name, host_avatar: host && host.avatar,
+      state: m.state || null,
+      cohosts: cohosts.slice(0, 20),
+      speakers: speakers.slice(0, 40),
+      total_live_listeners: num(m.total_live_listeners),
+      total_replay_watched: num(m.total_replay_watched),
+      replay_available: m.is_space_available_for_replay ?? null,
+      x_started_at: num(m.started_at),
+      x_ended_at: num(m.ended_at),
+      participants_total: num(parts.total),
+    };
+    const key = String(m.rest_id);
+    noteParticipants(key, creator, admins, speakers, parts, (x) => x && x.user_results);
+    const prev = metas.get(key);
+    // keep the richest speaker/co-host lists we've seen (people drop off stage over time)
+    if (prev) {
+      const merge = (a, b) => { const seen = new Map(); for (const x of [...(a || []), ...(b || [])]) seen.set(x.handle.toLowerCase(), x); return [...seen.values()].slice(0, 60); };
+      meta.cohosts = merge(prev.cohosts, meta.cohosts).filter((x) => !meta.host_handle || x.handle.toLowerCase() !== meta.host_handle.toLowerCase());
+      meta.speakers = merge(prev.speakers, meta.speakers);
+      for (const k of Object.keys(meta)) if (meta[k] == null && prev[k] != null) meta[k] = prev[k];
+    }
+    if (prev && JSON.stringify(prev) === JSON.stringify(meta)) return;
+    metas.set(key, meta);
+    // X fetches AudioSpaceById for every Space card in the timeline, not just the one you're in.
+    // Only the Space we're actually in goes to the dashboard; posting the rest created phantom Spaces
+    // (someone else's title and host) and let a previewed Space's info land on the wrong row.
+    const target = currentMetaRoom(key);
+    if (target) { post("meta", { room: target, meta }); state.title = meta.title; state.host = meta.host_handle; render(); }
+  }
+
+  // ---------- who was in the Space (passive: only what X's own page already loaded) ----------
+  // X returns participants.admins / speakers / listeners in AudioSpaceById. The listener list is a sample
+  // (X caps it), so this is "people we saw", never a full audience list. Nothing extra is requested.
+  const ROLE_RANK = { listener: 1, speaker: 2, cohost: 3, host: 4 };
+  const roster = new Map(); // space id -> Map(key -> participant)
+  const rosterSent = new Map(); // space id -> Map(key -> signature last posted)
+  function noteParticipants(key, creator, admins, speakers, parts) {
+    const list = roster.get(key) || new Map();
+    const hostHandle = creator && creator.handle ? creator.handle.toLowerCase() : null;
+    const add = (x, role) => {
+      if (!x || typeof x !== "object") return;
+      const r = x.user_results && x.user_results.result;
+      const handle = x.twitter_screen_name || (r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name))) || null;
+      if (handle && !HANDLE.test(handle)) return;
+      const xid = (x.user_results && (x.user_results.rest_id || (r && r.rest_id))) || x.user_id || null;
+      const pid = x.periscope_user_id || null;
+      const k = xid ? "x:" + xid : pid ? "p:" + pid : handle ? "h:" + handle.toLowerCase() : null;
+      if (!k) return;
+      if (role === "cohost" && hostHandle && handle && handle.toLowerCase() === hostHandle) role = "host";
+      const start = typeof x.start === "number" ? x.start : x.start != null && /^\d+$/.test(String(x.start)) ? Number(x.start) : null;
+      const prev = list.get(k);
+      const next = {
+        key: k, id: xid ? String(xid) : null, pid: pid ? String(pid) : null,
+        handle: handle || (prev && prev.handle) || null,
+        name: x.display_name || (r && ((r.core && r.core.name) || (r.legacy && r.legacy.name))) || (prev && prev.name) || null,
+        avatar: x.avatar_url || (prev && prev.avatar) || null,
+        role: prev && ROLE_RANK[prev.role] > ROLE_RANK[role] ? prev.role : role,
+        joined: prev && prev.joined != null && (start == null || prev.joined < start) ? prev.joined : start,
+        seen: Date.now(),
+      };
+      list.set(k, next);
+    };
+    for (const a of (parts.admins || [])) add(a, "cohost");
+    for (const sp of (parts.speakers || [])) add(sp, "speaker");
+    for (const l of (parts.listeners || [])) add(l, "listener");
+    if (creator && creator.handle) {
+      const k = [...list.values()].find((p) => p.handle && p.handle.toLowerCase() === hostHandle);
+      if (k) k.role = "host";
+    }
+    if (list.size > 5000) return; // something odd; don't grow without bound
+    roster.set(key, list);
+    const target = currentMetaRoom(key);
+    if (target) sendRoster(key, target);
+  }
+  function sendRoster(key, room) {
+    const list = roster.get(key);
+    if (!list || !list.size) return;
+    const sent = rosterSent.get(room) || new Map();
+    const fresh = [];
+    for (const p of list.values()) {
+      const sig = p.role + "|" + (p.handle || "") + "|" + (p.joined || "");
+      if (sent.get(p.key) === sig) continue;
+      sent.set(p.key, sig);
+      fresh.push({ key: p.key, id: p.id, pid: p.pid, handle: p.handle, name: p.name, avatar: p.avatar, role: p.role, joined: p.joined });
+    }
+    rosterSent.set(room, sent);
+    if (fresh.length) post("participants", { room, list: fresh.slice(0, 2000) });
+  }
+  // The room this meta belongs to, or null if it's some other Space. The chat room id is normally the
+  // Space id; if X ever uses a different one, the Space page you're on (/i/spaces/<id>) links them.
+  function currentMetaRoom(key) {
+    if (!state.room) return null;
+    if (key === state.room) return state.room;
+    if (key === urlRoom() && !metas.has(state.room)) return state.room;
+    return null;
+  }
+
+  // Anything that can tell us who is in a Space: AudioSpaceById / AudioSpaceByRestId GraphQL, the Periscope-side
+  // proxsee/pscp APIs (accessChat, live_video_stream), participant lists, and user lookups by id.
+  const SPACE_API = /AudioSpace|audiospace|live_video_stream|accessChat|proxsee|pscp\.tv|periscope\.tv|\/spaces?\b|chatnow|Participants|UserByRestId|UsersByRestIds/i;
+  const urlOf = (input) => {
+    try {
+      if (typeof input === "string") return input;
+      if (input && typeof input.url === "string") return input.url;   // Request
+      if (input && typeof input.href === "string") return input.href; // URL object
+      return input != null ? String(input) : "";
+    } catch { return ""; }
+  };
+
+  const nativeFetch = window.fetch;
+  if (typeof nativeFetch === "function") {
+    window.fetch = function (input) {
+      const p = nativeFetch.apply(this, arguments);
+      try {
+        const url = urlOf(input);
+        if (url && SPACE_API.test(url)) {
+          dlog("fetch hit", url.slice(0, 160));
+          ring(diag.fetches, url.slice(0, 160), 20);
+          const isAccess = /accessChat/i.test(url);
+          p.then((r) => r.clone().json()).then((j) => { if (isAccess) onAccessChat(j); learn(j); }).catch(() => {});
+        }
+      } catch { /* never break the page */ }
+      return p;
+    };
+  }
+
+  const xOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    try {
+      const u = urlOf(url);
+      if (u && SPACE_API.test(u)) {
+        dlog("xhr hit", u.slice(0, 160));
+        ring(diag.fetches, "xhr " + u.slice(0, 160), 20);
+        this.addEventListener("load", () => {
+          try {
+            const body = this.responseType === "json" ? this.response : (this.responseType === "" || this.responseType === "text") ? safe(this.responseText) : null;
+            if (body) { if (/accessChat/i.test(u)) onAccessChat(body); learn(body); }
+          } catch { /* ignore */ }
+        });
+      }
+    } catch { /* ignore */ }
+    return xOpen.apply(this, arguments);
+  };
+
+  // ---------- chat frame parsing ----------
+  // Wire format (Periscope chatman, still what X Spaces speaks as far as public clients show):
+  //   {"kind":1,"payload":"{\"room\":..,\"sender\":{..},\"body\":\"{\\\"type\\\":2,\\\"body\\\":\\\"🔥\\\",..}\"}"}
+  // i.e. JSON in JSON in JSON. We unwrap defensively: any layer may arrive as a string or an already-parsed object,
+  // and a frame may carry several messages.
+  // ---------- emoji identity ----------
+  // Bare U+2764 ❤ is a text-default character: without U+FE0F it often renders as a white/outlined "text"
+  // heart. We normalize every reaction to its fully-qualified form at ingest so ❤ and ❤️ are one key (❤️),
+  // while 🤍 🧡 💛 and every skin tone stay distinct.
+  const FE0F = 0xFE0F, FE0E = 0xFE0E, ZWJ = 0x200D, KEYCAP = 0x20E3;
+  const SKIN = new Set([0x1F3FB, 0x1F3FC, 0x1F3FD, 0x1F3FE, 0x1F3FF]);
+  // Emoji=Yes but Emoji_Presentation=No (Unicode 18.0 emoji-data.txt). These need FE0F for color,
+  // except when a skin-tone modifier already follows the base.
+  const TEXT_DEFAULT_RANGES = [
+    [0x23, 0x23],
+    [0x2a, 0x2a],
+    [0x30, 0x39],
+    [0xa9, 0xa9],
+    [0xae, 0xae],
+    [0x203c, 0x203c],
+    [0x2049, 0x2049],
+    [0x2122, 0x2122],
+    [0x2139, 0x2139],
+    [0x2194, 0x2199],
+    [0x21a9, 0x21aa],
+    [0x2328, 0x2328],
+    [0x23cf, 0x23cf],
+    [0x23ed, 0x23ef],
+    [0x23f1, 0x23f2],
+    [0x23f8, 0x23fa],
+    [0x24c2, 0x24c2],
+    [0x25aa, 0x25ab],
+    [0x25b6, 0x25b6],
+    [0x25c0, 0x25c0],
+    [0x25fb, 0x25fc],
+    [0x2600, 0x2604],
+    [0x260e, 0x260e],
+    [0x2611, 0x2611],
+    [0x2618, 0x2618],
+    [0x261d, 0x261d],
+    [0x2620, 0x2620],
+    [0x2622, 0x2623],
+    [0x2626, 0x2626],
+    [0x262a, 0x262a],
+    [0x262e, 0x262f],
+    [0x2638, 0x263a],
+    [0x2640, 0x2640],
+    [0x2642, 0x2642],
+    [0x265f, 0x2660],
+    [0x2663, 0x2663],
+    [0x2665, 0x2666],
+    [0x2668, 0x2668],
+    [0x267b, 0x267b],
+    [0x267e, 0x267e],
+    [0x2692, 0x2692],
+    [0x2694, 0x2697],
+    [0x2699, 0x2699],
+    [0x269b, 0x269c],
+    [0x26a0, 0x26a0],
+    [0x26a7, 0x26a7],
+    [0x26b0, 0x26b1],
+    [0x26c8, 0x26c8],
+    [0x26cf, 0x26cf],
+    [0x26d1, 0x26d1],
+    [0x26d3, 0x26d3],
+    [0x26e9, 0x26e9],
+    [0x26f0, 0x26f1],
+    [0x26f4, 0x26f4],
+    [0x26f7, 0x26f9],
+    [0x2702, 0x2702],
+    [0x2708, 0x2709],
+    [0x270c, 0x270d],
+    [0x270f, 0x270f],
+    [0x2712, 0x2712],
+    [0x2714, 0x2714],
+    [0x2716, 0x2716],
+    [0x271d, 0x271d],
+    [0x2721, 0x2721],
+    [0x2733, 0x2734],
+    [0x2744, 0x2744],
+    [0x2747, 0x2747],
+    [0x2763, 0x2764],
+    [0x27a1, 0x27a1],
+    [0x2934, 0x2935],
+    [0x2b05, 0x2b07],
+    [0x3030, 0x3030],
+    [0x303d, 0x303d],
+    [0x3297, 0x3297],
+    [0x3299, 0x3299],
+    [0x1f170, 0x1f171],
+    [0x1f17e, 0x1f17f],
+    [0x1f202, 0x1f202],
+    [0x1f237, 0x1f237],
+    [0x1f321, 0x1f321],
+    [0x1f324, 0x1f32c],
+    [0x1f336, 0x1f336],
+    [0x1f37d, 0x1f37d],
+    [0x1f396, 0x1f397],
+    [0x1f399, 0x1f39b],
+    [0x1f39e, 0x1f39f],
+    [0x1f3cb, 0x1f3ce],
+    [0x1f3d4, 0x1f3df],
+    [0x1f3f3, 0x1f3f3],
+    [0x1f3f5, 0x1f3f5],
+    [0x1f3f7, 0x1f3f7],
+    [0x1f43f, 0x1f43f],
+    [0x1f441, 0x1f441],
+    [0x1f4fd, 0x1f4fd],
+    [0x1f549, 0x1f54a],
+    [0x1f56f, 0x1f570],
+    [0x1f573, 0x1f579],
+    [0x1f587, 0x1f587],
+    [0x1f58a, 0x1f58d],
+    [0x1f590, 0x1f590],
+    [0x1f5a5, 0x1f5a5],
+    [0x1f5a8, 0x1f5a8],
+    [0x1f5b1, 0x1f5b2],
+    [0x1f5bc, 0x1f5bc],
+    [0x1f5c2, 0x1f5c4],
+    [0x1f5d1, 0x1f5d3],
+    [0x1f5dc, 0x1f5de],
+    [0x1f5e1, 0x1f5e1],
+    [0x1f5e3, 0x1f5e3],
+    [0x1f5e8, 0x1f5e8],
+    [0x1f5ef, 0x1f5ef],
+    [0x1f5f3, 0x1f5f3],
+    [0x1f5fa, 0x1f5fa],
+    [0x1f6cb, 0x1f6cb],
+    [0x1f6cd, 0x1f6cf],
+    [0x1f6e0, 0x1f6e5],
+    [0x1f6e9, 0x1f6e9],
+    [0x1f6f0, 0x1f6f0],
+    [0x1f6f3, 0x1f6f3]
+  ];
+  function isTextDefault(cp) {
+    let lo = 0, hi = TEXT_DEFAULT_RANGES.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1, r = TEXT_DEFAULT_RANGES[mid];
+      if (cp < r[0]) hi = mid - 1;
+      else if (cp > r[1]) lo = mid + 1;
+      else return true;
+    }
+    return false;
+  }
+  const SKIP_BARE_FE0F = new Set([0x23, 0x2A, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0xA9, 0xAE, 0x2122]);
+
+  const cpsOf = (s) => [...String(s)].map((ch) => ch.codePointAt(0));
+  function graphemes(s) {
+    s = String(s);
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      try { return [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(s)].map((x) => x.segment); } catch { /* fall through */ }
+    }
+    // Fallback: the emoji regex below keeps ZWJ / flags / keycaps together.
+    const re = EMOJI_RE; const out = []; let m;
+    re.lastIndex = 0;
+    while ((m = re.exec(s))) out.push(m[0]);
+    return out.length ? out : (s ? [s] : []);
+  }
+
+  function qualify(s) {
+    const cps = cpsOf(s);
+    const out = [];
+    for (let i = 0; i < cps.length; i++) {
+      const cp = cps[i];
+      if (cp === FE0E || cp === FE0F) continue; // drop both; we re-insert FE0F where required
+      out.push(cp);
+      let j = i + 1;
+      while (j < cps.length && (cps[j] === FE0F || cps[j] === FE0E)) j++;
+      const next = j < cps.length ? cps[j] : 0;
+      const wants = isTextDefault(cp) && !SKIN.has(next);
+      const skipBare = SKIP_BARE_FE0F.has(cp) && next !== KEYCAP;
+      if (wants && !skipBare) out.push(FE0F);
+    }
+    return String.fromCodePoint(...out);
+  }
+
+  // Common reaction shortcodes (Slack/GitHub/Twemoji names) and a few aliases.
+  const SHORTCODES = {
+    heart: "❤️", red_heart: "❤️", heavy_black_heart: "❤️",
+    orange_heart: "🧡", yellow_heart: "💛", green_heart: "💚", blue_heart: "💙",
+    purple_heart: "💜", brown_heart: "🤎", black_heart: "🖤", white_heart: "🤍",
+    pink_heart: "🩷", light_blue_heart: "🩵", grey_heart: "🩶", gray_heart: "🩶",
+    sparkling_heart: "💖", heartpulse: "💗", growing_heart: "💗", two_hearts: "💕",
+    heartbeat: "💓", revolving_hearts: "💞", cupid: "💘", gift_heart: "💝",
+    heart_on_fire: "❤️‍🔥", heartfire: "❤️‍🔥", mending_heart: "❤️‍🩹",
+    heart_exclamation: "❣️", exclamation_heart: "❣️",
+    joy: "😂", fire: "🔥", "+100": "💯", 100: "💯", clap: "👏", clapping_hands: "👏",
+    raised_hands: "🙌", pray: "🙏", thumbs_up: "👍", "+1": "👍", thumbsup: "👍",
+    thumbs_down: "👎", "-1": "👎", laugh: "😂", rofl: "🤣", skull: "💀",
+    thinking: "🤔", sob: "😭", scream: "😱", eyes: "👀", wave: "👋",
+    ok_hand: "👌", v: "✌️", victory_hand: "✌️", raised_hand: "✋",
+    girl: "👧", boy: "👦", woman: "👩", man: "👨",
+  };
+  function fromFilename(t) {
+    const s = String(t).trim();
+    const withExt = s.match(/(?:^|\/)([0-9a-f]{2,}(?:-[0-9a-f]{1,6})*)\.(?:png|svg|webp)(?:[?#].*)?$/i);
+    const bareHex = s.match(/^([0-9a-f]{4,}(?:-[0-9a-f]{1,6})*)$/i);
+    const m = withExt || bareHex;
+    if (!m) return null;
+    const parts = (withExt ? withExt[1] : bareHex[1]).split("-");
+    if (parts.some((p) => !p || /[^0-9a-f]/i.test(p))) return null;
+    try {
+      const raw = String.fromCodePoint(...parts.map((h) => parseInt(h, 16)));
+      return isLikelyEmoji(qualify(raw)) ? raw : null;
+    } catch { return null; }
+  }
+  function mapAlias(raw) {
+    const t = String(raw).trim();
+    if (!t) return null;
+    const colon = /^:([a-z0-9_+-]+):$/i.exec(t);
+    if (colon && SHORTCODES[colon[1].toLowerCase()]) return SHORTCODES[colon[1].toLowerCase()];
+    if (SHORTCODES[t.toLowerCase()]) return SHORTCODES[t.toLowerCase()];
+    const fromFile = fromFilename(t);
+    if (fromFile) return fromFile;
+    return null;
+  }
+
+  const EMOJI_RE = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
+  const hasEmoji = (t) => { EMOJI_RE.lastIndex = 0; return EMOJI_RE.test(String(t)); };
+
+  function isLikelyEmoji(s) {
+    if (!s) return false;
+    if ([...s].every((ch) => { const c = ch.codePointAt(0); return c === FE0F || c === FE0E || c === ZWJ || c === KEYCAP || SKIN.has(c); })) return false;
+    return hasEmoji(s);
+  }
+
+  function normalizeEmoji(input) {
+    if (input == null) return null;
+    let t = String(input).trim();
+    if (!t) return null;
+    const aliased = mapAlias(t);
+    if (aliased) t = aliased;
+    t = t.replace(/\s+/g, "");
+    if (!t) return null;
+    const segs = graphemes(t).map(qualify);
+    const good = segs.filter(isLikelyEmoji);
+    // A reaction body must be only emoji (1–3 graphemes). Mixed text like "nice 🔥 space" is not a reaction.
+    if (!good.length || good.length !== segs.length || segs.length > 3) return null;
+    // Bare © ® ™ are emoji characters but not reactions unless they already carried FE0F in the source.
+    if (good.length === 1 && /^[\u00A9\u00AE\u2122]$/.test(good[0])) return null;
+    return good[0];
+  }
+
+  const wholeEmoji = (text) => normalizeEmoji(text);
+
+  const asObj = (v) => (v && typeof v === "object" ? v : typeof v === "string" ? safe(v) : null);
+  const isReactionBody = (b) => {
+    if (!b || typeof b !== "object") return false;
+    if (!(b.type === 2 || b.type === "2")) return false;
+    if (b.body == null || typeof b.body === "object") return false;
+    const t = String(b.body).trim();
+    if (!t || t.length > 400) return false;
+    if (normalizeEmoji(t)) return true;
+    return t.length <= 32 && hasEmoji(t);
+  };
+
+  function unwrapFrames(raw) {
+    const m = asObj(raw);
+    if (!m) return [];
+    if (Array.isArray(m)) return m.filter((x) => x && typeof x === "object");
+    for (const k of ["messages", "events", "payloads"]) if (Array.isArray(m[k])) return m[k].filter((x) => x && typeof x === "object");
+    return [m];
+  }
+
+  function frameRoom(msg) {
+    const p = asObj(msg && msg.payload) || msg || {};
+    const b = asObj(p.body);
+    return (b && b.room) || p.room || (msg && msg.room) || null;
+  }
+
+  // returns [{kind:"reaction", r} | {kind:"occupancy", o}]
+  function parseAll(raw) {
+    const out = [];
+    for (const msg of unwrapFrames(raw)) {
+      const payload = asObj(msg.payload) || (msg.body != null ? msg : null);
+      if (!payload) continue;
+      const s = asObj(payload.sender) || asObj(msg.sender) || {};
+      // X handle: Periscope's own "username" can differ from the X handle, twitter_username is the real one when present
+      const handleOf = (x) => { const c = [x.twitter_username, x.username, x.screen_name].find((v) => typeof v === "string" && HANDLE.test(v)); return c || null; };
+      const sHandle = handleOf(s);
+      if (sHandle) { remember(s.twitter_id, sHandle, s.display_name); remember(s.user_id, sHandle, s.display_name); }
+      if (payload.body == null) continue;
+      const body = asObj(payload.body);
+      if (!body) continue;
+      if (body.username && body.remoteID) remember(body.remoteID, body.username, body.displayName);
+      if (body.guestUsername && body.guestRemoteID) remember(body.guestRemoteID, body.guestUsername);
+
+      if (isReactionBody(body)) {
+        const known = lookup(s.twitter_id, s.user_id, body.remoteID, body.twitter_id, body.user_id);
+        const username = sHandle || (typeof body.username === "string" && HANDLE.test(body.username) ? body.username : null) || (known && known.username) || null;
+        const r = {
+          ts: Date.now(),
+          emoji: normalizeEmoji(body.body) || String(body.body).slice(0, 32),
+          username,
+          displayName: s.display_name || body.displayName || (known && known.displayName) || null,
+          userId: String(s.twitter_id || s.user_id || body.remoteID || body.twitter_id || body.user_id || "") || null,
+        };
+        if (!r.username && unresolvedSamples.length < 5) unresolvedSamples.push(String(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 2000));
+        out.push({ kind: "reaction", r });
+      } else if (typeof body.occupancy === "number") {
+        out.push({ kind: "occupancy", o: { ts: Date.now(), listeners: body.occupancy, total: body.total_participants || null } });
+      }
+    }
+    return out;
+  }
+  const parse = (raw) => parseAll(raw)[0] || null; // kept for older callers / tests
+
+  function roomFrom(data) {
+    for (const msg of unwrapFrames(data)) { const r = frameRoom(msg); if (r) return String(r); }
+    return null;
+  }
+  const urlRoom = () => { const m = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]+)/.exec(location.pathname); return m ? m[1] : null; };
+
+  function spaceTitle() {
+    const t = document.title || "";
+    const m = t.match(/^(?:\(\d+\)\s*)?(.+?)\s*(?:\/\s*X|on X)?$/);
+    const guess = m ? m[1].trim() : "";
+    return guess && !/^(X|Home|Twitter)$/i.test(guess) ? guess.slice(0, 200) : null;
+  }
+
+  // ---------- websocket hook ----------
+  // We run at document_start in the MAIN world so this replaces WebSocket before X's code captures it.
+  // Every socket is observed (read-only); the chat one is recognised by URL, but if X moves the chat to a new host
+  // we still pick up chat-shaped frames once a room is known, and debug mode lists every socket URL we see.
+  const CHAT_URL = /\/chatapi\/|chatnow|chatman|pscp\.tv|periscope\.tv|proxsee/i;
+  const Native = window.WebSocket;
+  function Patched(url, protocols) {
+    const ws = protocols !== undefined ? new Native(url, protocols) : new Native(url);
+    try { hook(ws, String(url)); } catch (e) { dlog("hook error", e); }
+    return ws;
+  }
+  Patched.prototype = Native.prototype;
+  ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach((k) => (Patched[k] = Native[k]));
+  window.WebSocket = Patched;
+
+  function joinRoom(r, why) {
+    if (!r || r === state.room) return;
+    dlog("room =", r, "(" + why + ")");
+    // moving to another Space: close out the old one so it doesn't stay "live" forever on the dashboard
+    if (state.room) post("leave", { room: state.room });
+    if (ownChat.cfg && ownChat.cfg.room !== r) ownChat.stop("moved to another Space");
+    state.title = null; state.host = null; // never carry the previous Space's title over
+    state.room = r; state.count = 0; state.feed = []; state.board = new Map(); state.emojiTotals = new Map(); state.listeners = null;
+    give.winner = null; give.history = []; give.error = ""; give.rolling = false; give.rollHandle = null; give.busy = false;
+    recentSocket.length = 0; domCounted.length = 0;
+    // The tab title is only trusted on that Space's own page; elsewhere it's the profile/post/home you
+    // were looking at (or the previous Space, since X updates it late), which was showing up as the title.
+    post("join", { room: r, title: urlRoom() === r ? spaceTitle() : null });
+    const known = metas.get(r) || (urlRoom() && urlRoom() !== r && metas.get(urlRoom())) || null;
+    if (known) { post("meta", { room: r, meta: known }); state.title = known.title; state.host = known.host_handle; }
+    if (roster.has(r)) sendRoster(r, r);
+    else if (urlRoom() && urlRoom() !== r && roster.has(urlRoom()) && !metas.has(r)) sendRoster(urlRoom(), r);
+    // hand over everything we learned before the chat connected
+    const names = [...ids].map(([userId, v]) => ({ userId, username: v.username, displayName: v.displayName }));
+    if (names.length) post("names", { room: r, names: names.slice(-2000) });
+    render();
+  }
+
+  function hook(ws, url) {
+    const matched = CHAT_URL.test(url);
+    dlog("WebSocket opened:", url.slice(0, 200), matched ? "(chat)" : "(other, watching passively)");
+    ring(diag.sockets, { url: url.slice(0, 200), chat: matched, t: new Date().toISOString() }, 20);
+    const origSend = ws.send;
+    ws.send = function (data) {
+      try {
+        const r = typeof data === "string" && roomFrom(data);
+        if (r && (matched || r === urlRoom())) joinRoom(r, "outgoing frame");
+        const emoji = typeof data === "string" && state.room && outgoingReaction(data);
+        if (emoji) {
+          const me = self();
+          selfSent.push({ emoji, ts: Date.now() }); if (selfSent.length > 50) selfSent.shift();
+          addReaction({ ts: Date.now(), emoji, username: me.username, displayName: me.displayName, userId: me.id }, "self");
+          render();
+        }
+      } catch { /* never break sending */ }
+      return origSend.apply(this, arguments);
+    };
+    if (matched) {
+      diag.pageChat = (diag.pageChat || 0) + 1;
+      ws.addEventListener("open", () => { state.connected = true; if (ownChat.cfg) ownChat.stop("X opened the chat itself"); ui(); render(); });
+      ws.addEventListener("close", () => {
+        state.connected = false;
+        if (state.room) post("leave", { room: state.room });
+        render();
+      });
+    }
+    const onData = (text) => {
+      try { handleFrame(text, matched, url); } catch (e) { dlog("frame handler error", e); }
+    };
+    ws.addEventListener("message", (e) => {
+      const d = e.data;
+      if (typeof d === "string") return onData(d);
+      // binary frames: only worth a look if they decode to JSON
+      if (d && typeof Blob !== "undefined" && d instanceof Blob) { d.text().then(onData, () => {}); return; }
+      if (d && d.byteLength != null && typeof TextDecoder !== "undefined") {
+        try { const t = new TextDecoder().decode(d); if (/^\s*[{[]/.test(t)) onData(t); } catch { /* not text */ }
+      }
+    });
+  }
+
+  function handleFrame(text, matched, url) {
+    if (!matched && !state.room) return;                     // some other socket and we aren't in a Space yet
+    if (!/^\s*[{[]/.test(text)) return;                       // not JSON
+    if (!state.room) {                                       // the join frame was missed: learn the room from the traffic
+      const r = roomFrom(text) || urlRoom();
+      if (r) joinRoom(r, "incoming frame / url");
+    }
+    if (!state.room) { noteUnparsed(text, "no room yet", url); return; }
+    let events = parseAll(text);
+    if (!events.length) events = parseDeepAll(text);
+    if (!events.length) { noteUnparsed(text, "no reaction/occupancy in frame", url); return; }
+    for (const ev of events) {
+      if (ev.kind === "reaction") {
+        // if X ever echoes our own reaction back, don't count it twice
+        const me = self();
+        if (me.id && (ev.r.userId === me.id || (me.username && ev.r.username && ev.r.username.toLowerCase() === me.username.toLowerCase()))) {
+          const i = selfSent.findIndex((x) => x.emoji === ev.r.emoji && Date.now() - x.ts < 8000); // both sides already normalized
+          if (i >= 0) { selfSent.splice(i, 1); continue; }
+        }
+        addReaction(ev.r, "socket");
+      } else {
+        post("occupancy", { room: state.room, ...ev.o });
+        state.listeners = ev.o.listeners;
+      }
+    }
+    render();
+  }
+
+  // Debug aid: remember frames that produced nothing, so we can see what X actually sends.
+  function noteUnparsed(text, why, url) {
+    const m = safe(text);
+    const p = m && asObj(m.payload);
+    const b = p && asObj(p.body);
+    const brief = { why, t: new Date().toISOString(), kind: m && m.kind, bodyType: b && b.type, bodyKeys: b ? Object.keys(b).slice(0, 12) : null, raw: text.slice(0, 600) };
+    ring(diag.unparsed, brief, 40);
+    if (debug) console.log("%c[TappedIn] unparsed frame", "color:#ff4d6d", brief);
+  }
+
+  // ---------- X's chat pass: read-only chat from the extension (v1.22) ----------
+  // Since October x.com's page no longer opens the Space chat itself, and its security rules block the page from
+  // connecting to X's chat servers. X still hands the browser a chat pass (the accessChat reply). The extension's
+  // background opens the same read-only chat connection with it and, in parallel, asks X's chat server for new
+  // messages every few seconds. Nothing is ever sent into the Space; tokens are never logged or stored.
+  const CHAT_ENDPOINT = /^https:\/\/[a-z0-9.-]+\.pscp\.tv\/?$/i;
+  function briefShape(v) {
+    if (v == null) return v;
+    if (typeof v === "string") return /^(https?|wss?):\/\//i.test(v) ? v.split("?")[0].slice(0, 200) : "str(" + v.length + ")";
+    if (typeof v !== "object") return v;
+    return Array.isArray(v) ? "array(" + v.length + ")" : "{" + Object.keys(v).slice(0, 12).join(",") + "}";
+  }
+  function onAccessChat(j) {
+    try {
+      if (!j || typeof j !== "object") return;
+      const pick = {};
+      for (const [k, v] of Object.entries(j)) if (!/token|key|signature/i.test(k)) pick[k] = briefShape(v);
+      diag.chat = { keys: Object.keys(j).slice(0, 20), ...pick };
+      const rid = j.room_id || j.roomId || j.room;
+      const room = (typeof rid === "string" && /^[A-Za-z0-9_-]{6,40}$/.test(rid)) ? rid : (urlRoom() || state.room);
+      if (!room) return;
+      joinRoom(room, "chat pass");
+      if (typeof j.access_token === "string" && typeof j.endpoint === "string") ownChat.start(j.endpoint, j.access_token, room);
+    } catch { /* ignore */ }
+  }
+
+  const ownChat = {
+    cfg: null, timer: null, pollTimer: null, joinedAt: 0, cursor: "", via: "page", fails: 0, rounds: 0, sinceMode: "ms",
+    start(endpoint, token, room) {
+      if (!CHAT_ENDPOINT.test(endpoint) || !room) { diag.own.status = "skipped: unexpected endpoint"; return; }
+      if (this.cfg && this.cfg.room === room) { this.cfg.token = token; post("chatopen", this.cfg); return; }
+      this.stop();
+      this.cfg = { endpoint, token, room };
+      diag.own.status = "asking extension to connect"; diag.own.opens++;
+      post("chatopen", this.cfg);
+      clearInterval(this.timer);
+      this.timer = setInterval(() => { if (this.cfg) post("chatopen", this.cfg); }, 20000); // keeps the background awake
+      this.joinedAt = Date.now(); this.cursor = ""; this.via = "page"; this.fails = 0; this.rounds = 0; this.sinceMode = "ms"; diag.poll.since = "ms";
+      clearTimeout(this.pollTimer); this.pollTimer = setTimeout(() => this.poll(), 1500);
+    },
+    async poll() {
+      const cfg = this.cfg;
+      if (!cfg) return;
+      if (diag.own.frames > 0 && /listening/.test(diag.own.status)) { diag.poll.status = "not needed: live connection works"; return; }
+      const sinceMs = this.joinedAt - 30000;
+      const since = this.sinceMode === "ns" ? sinceMs * 1e6 : this.sinceMode === "s" ? Math.floor(sinceMs / 1000) : sinceMs;
+      if (this.via === "background") { post("chatpoll", { ...cfg, cursor: this.cursor, since }); this.pollTimer = setTimeout(() => this.poll(), 3000); return; }
+      let delay = 3000;
+      try {
+        const r = await nativeFetch.call(window, cfg.endpoint.replace(/\/$/, "") + "/chatapi/v1/history", {
+          method: "POST", headers: { "content-type": "application/json" }, credentials: "omit",
+          body: JSON.stringify({ access_token: cfg.token, cursor: this.cursor, limit: 1000, quick_get: true, since }),
+        });
+        diag.poll.http = r.status; diag.poll.via = "page";
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j) throw new Error("http " + r.status);
+        this.fails = 0;
+        delay = this.afterPage(j);
+      } catch (e) {
+        diag.poll.lastError = String((e && e.message) || e).slice(0, 120);
+        if (++this.fails >= 2 && this.via === "page") { this.via = "background"; diag.poll.via = "background"; } // blocked cross-site read
+      }
+      if (this.cfg === cfg) this.pollTimer = setTimeout(() => this.poll(), delay);
+    },
+    afterPage(j) {
+      const info = takeHistory(j);
+      const oldCursor = this.cursor;
+      if (typeof j.cursor === "string") this.cursor = j.cursor;
+      const behind = info.newest && info.newest < this.joinedAt - 60000;
+      if (behind && this.rounds === 1 && this.sinceMode !== "none") {
+        // the server ignored "since" in this unit: try the next unit, then give up on it and fast-forward
+        this.sinceMode = this.sinceMode === "ms" ? "ns" : this.sinceMode === "ns" ? "s" : "none";
+        diag.poll.since = this.sinceMode; this.rounds = 0; this.cursor = this.sinceMode === "none" ? this.cursor : "";
+        return 100;
+      }
+      if (behind && this.cursor && this.cursor !== oldCursor && info.count > 0) return 60;
+      return 3000;
+    },
+    stop(why) {
+      clearInterval(this.timer); this.timer = null;
+      clearTimeout(this.pollTimer); this.pollTimer = null;
+      if (this.cfg) post("chatclose", { room: this.cfg.room });
+      this.cfg = null;
+      if (why) diag.own.status = "stopped: " + why;
+    },
+  };
+
+  const seenMsgs = new Set();
+  function msgKey(m) { try { return typeof m === "string" ? m : (typeof m.payload === "string" ? m.payload : JSON.stringify(m)); } catch { return null; } }
+  function firstTime(k) {
+    if (!k) return true;
+    if (seenMsgs.has(k)) return false;
+    seenMsgs.add(k); if (seenMsgs.size > 20000) seenMsgs.clear();
+    return true;
+  }
+  function msgTime(m) { // ms, or null
+    try {
+      const p = asObj(m.payload) || m; const b = asObj(p && p.body) || {};
+      const t = Number(b.timestamp || p.timestamp || m.timestamp || 0);
+      return !t ? null : t > 1e14 ? Math.round(t / 1e6) : t > 1e11 ? t : t * 1000;
+    } catch { return null; }
+  }
+  // Count only what happened after you joined; report how far along the history we are.
+  function takeHistory(j) {
+    const list = Array.isArray(j) ? j : (j && (j.messages || j.Messages || j.events)) || [];
+    if (!diag.poll.keys && j) diag.poll.keys = Array.isArray(j) ? ["(array)"] : Object.keys(j).slice(0, 12);
+    diag.poll.total += list.length;
+    ownChat.rounds++; diag.poll.rounds++;
+    const cutoff = (ownChat.joinedAt || 0) - 30000;
+    let newest = 0;
+    for (const m of list) {
+      if (!m) continue;
+      const t = msgTime(m);
+      if (t && t > newest) newest = t;
+      if (!firstTime(msgKey(m))) continue;
+      if (t && t < cutoff) { diag.poll.old++; continue; }
+      diag.poll.kept++;
+      if (!state.connected) { state.connected = true; render(); }
+      handleFrame(typeof m === "string" ? m : JSON.stringify(m), true, "chat history");
+    }
+    return { newest, count: list.length };
+  }
+  function onChatMessage(type, data) {
+    if (type === "chatstatus") { diag.own.status = String(data || "").slice(0, 160); return; }
+    if (!ownChat.cfg) return;
+    if (type === "chatframe") {
+      const t = String(data || ""); const m = safe(t);
+      if (!firstTime(m ? msgKey(m) : t)) return;
+      diag.own.frames++;
+      if (!state.connected) { state.connected = true; render(); }
+      handleFrame(t, true, "own chat");
+      return;
+    }
+    if (type === "chathistory") {
+      const d = data || {};
+      diag.poll.http = d.status; if (d.error) diag.poll.lastError = String(d.error).slice(0, 120);
+      if (d.json) { const wait = ownChat.afterPage(d.json); if (wait < 3000) { clearTimeout(ownChat.pollTimer); ownChat.pollTimer = setTimeout(() => ownChat.poll(), wait); } }
+    }
+  }
+
+  // Fallback parser: dig through nested JSON for a reaction-shaped object, including X's newer live chat shape
+  // ({ chat_type: 2, message: "🔥" } with nested user info). Only used when the normal parser finds nothing.
+  const EMOJI_ISH = /[^\x00-\x7F]/;
+  function personOf(x) {
+    if (!x || typeof x !== "object") return null;
+    const r = (x.user_results && x.user_results.result) || (x.user && x.user.user_results && x.user.user_results.result) || null;
+    const cand = [x.twitter_username, x.username, x.screen_name, x.handle, x.twitter_screen_name, r && r.core && r.core.screen_name, r && r.legacy && r.legacy.screen_name];
+    const username = cand.find((v) => typeof v === "string" && HANDLE.test(v)) || null;
+    const displayName = x.display_name || x.displayName || (typeof x.name === "string" ? x.name : null) || (r && ((r.core && r.core.name) || (r.legacy && r.legacy.name))) || null;
+    const id = x.twitter_id || x.rest_id || x.user_id || x.userId || x.id_str || (r && r.rest_id) || null;
+    return (username || id) ? { username, displayName, id: id != null ? String(id) : null } : null;
+  }
+  function parseDeepAll(raw) {
+    let found = null, emoji = null, sender = null, occ = null, budget = 600;
+    (function walk(o, depth, from) {
+      if (found || depth > 8 || --budget < 0) return;
+      if (typeof o === "string") { if (o.length > 1 && (o[0] === "{" || o[0] === "[")) walk(safe(o), depth + 1, from); return; }
+      if (!o || typeof o !== "object") return;
+      const here = personOf(o.sender) || personOf(o.user) || personOf(o.author) || personOf(o.from) || (o.user_results ? personOf(o) : null);
+      const snd = here || from;
+      if (!occ && typeof o.occupancy === "number") occ = o;
+      if ((o.type === 2 || o.type === "2") && typeof o.body === "string" && o.body.length <= 32 && EMOJI_ISH.test(o.body)) { found = o; emoji = o.body; sender = snd || personOf(o); return; }
+      const ct = o.chat_type != null ? o.chat_type : o.chatType;
+      const text = typeof o.message === "string" ? o.message : typeof o.text === "string" ? o.text : typeof o.body === "string" ? o.body : null;
+      if ((ct === 2 || ct === "2" || ct === "Reaction" || ct === "REACTION") && text && text.length <= 32 && EMOJI_ISH.test(text)) { found = o; emoji = text; sender = snd || personOf(o); return; }
+      for (const k in o) walk(o[k], depth + 1, snd);
+    })(safe(raw) || raw, 0, null);
+    if (found) {
+      const norm = normalizeEmoji(String(emoji).trim());
+      if (!norm && !hasEmoji(String(emoji))) return [];
+      const s = sender || {};
+      if (s.username && s.id) remember(s.id, s.username, s.displayName);
+      const known = lookup(s.id, found.remoteID, found.twitter_id, found.user_id);
+      return [{ kind: "reaction", r: {
+        ts: Date.now(),
+        emoji: norm || String(emoji).slice(0, 32),
+        username: s.username || (typeof found.username === "string" && HANDLE.test(found.username) ? found.username : null) || (known && known.username) || null,
+        displayName: s.displayName || found.displayName || (known && known.displayName) || null,
+        userId: String(s.id || found.remoteID || found.twitter_id || found.user_id || "") || null,
+      } }];
+    }
+    if (occ) return [{ kind: "occupancy", o: { ts: Date.now(), listeners: occ.occupancy, total: occ.total_participants || null } }];
+    return [];
+  }
+
+  // ---------- adding / removing reactions (panel state + dashboard sync) ----------
+  const recentSocket = [];  // last socket reactions, used to de-duplicate the DOM fallback
+  const domCounted = [];    // reactions the DOM fallback counted, in case the socket one shows up late
+  let lastSocketReaction = 0;
+  const keyOf = (r) => (r.username ? r.username.toLowerCase() : r.userId ? "id:" + r.userId : "unknown");
+  const sameWho = (a, b) => {
+    if (a.username && b.username) return a.username.toLowerCase() === b.username.toLowerCase();
+    if (a.userId && b.userId) return a.userId === b.userId;
+    return true; // one side doesn't know who: don't let that stop a match
+  };
+
+  function removeReaction(r) {
+    const i = state.feed.indexOf(r);
+    if (i >= 0) state.feed.splice(i, 1);
+    const b = state.board.get(keyOf(r));
+    if (b) { b.total--; b.emojis[r.emoji] = (b.emojis[r.emoji] || 1) - 1; if (!b.emojis[r.emoji]) delete b.emojis[r.emoji]; if (b.total <= 0) state.board.delete(keyOf(r)); }
+    const n = (state.emojiTotals.get(r.emoji) || 1) - 1;
+    if (n > 0) state.emojiTotals.set(r.emoji, n); else state.emojiTotals.delete(r.emoji);
+    state.count = Math.max(0, state.count - 1);
+  }
+
+  function mergeEmojiKeys() {
+    const foldObj = (dict) => {
+      const next = {};
+      for (const [k, n] of Object.entries(dict || {})) {
+        const c = normalizeEmoji(k) || k;
+        next[c] = (next[c] || 0) + n;
+      }
+      return next;
+    };
+    const nextMap = new Map();
+    for (const [k, n] of state.emojiTotals) {
+      const c = normalizeEmoji(k) || k;
+      nextMap.set(c, (nextMap.get(c) || 0) + n);
+    }
+    state.emojiTotals = nextMap;
+    for (const u of state.board.values()) u.emojis = foldObj(u.emojis);
+    for (const row of state.feed) { const c = normalizeEmoji(row.emoji); if (c) row.emoji = c; }
+  }
+
+  function addReaction(r, src) {
+    src = src || "socket";
+    r.emoji = normalizeEmoji(r.emoji) || r.emoji;
+    mergeEmojiKeys();
+    const now = Date.now();
+    if (src === "socket" || src === "self") {
+      if (src === "socket") lastSocketReaction = now;
+      ring(recentSocket, { r, t: now }, 60);
+      // a DOM-detected copy of this same reaction may already be counted: the socket one wins
+      for (let i = domCounted.length - 1; i >= 0; i--) {
+        const d = domCounted[i];
+        if (now - d.t > 6000) { domCounted.splice(i, 1); continue; }
+        if (d.r.emoji === r.emoji && sameWho(d.r, r)) { removeReaction(d.r); domCounted.splice(i, 1); dlog("replaced DOM-detected copy with socket event", r.emoji); break; }
+      }
+      post("reaction", { room: state.room, ...r });
+    } else {
+      r.dom = true;
+      domCounted.push({ r, t: now });
+      // DOM-detected reactions stay in the panel only: they are never sent to the dashboard
+    }
+    state.count++;
+    state.feed.unshift(r); if (state.feed.length > 150) state.feed.pop();
+    const key = keyOf(r);
+    const b = state.board.get(key) || { ...r, total: 0, emojis: {} }; b.total++; b.emojis[r.emoji] = (b.emojis[r.emoji] || 0) + 1; state.board.set(key, b);
+    state.emojiTotals.set(r.emoji, (state.emojiTotals.get(r.emoji) || 0) + 1);
+  }
+
+  // ---------- DOM fallback ----------
+  // If the socket parse yields nothing (X changed the frames, moved the transport, or runs chat in a worker we can't
+  // see), watch the page for the floating reaction emoji instead. Panel-only, de-duplicated against socket events.
+  const DOM_EXCLUDE = "article, [data-testid=\"tweet\"], [data-testid=\"tweetText\"], [data-testid=\"UserName\"], [data-testid=\"User-Name\"], [data-testid=\"UserDescription\"], textarea, input, [contenteditable=\"true\"], [role=\"textbox\"], h1, h2, h3, nav, [data-tappedin]";
+  const DOM_RESERVED = new Set(["i", "home", "explore", "notifications", "messages", "search", "settings", "compose", "intent", "share", "hashtag", "login", "logout", "signup", "tos", "privacy", "about", "jobs", "download", "account", "lists", "bookmarks", "communities", "premium", "verified"]);
+  const domSeen = new WeakMap();
+  const domRecent = {};
+  const DOM_WAIT_MS = 1800;   // wait for the socket event of the same reaction before trusting the DOM one
+  const socketHealthy = () => Date.now() - lastSocketReaction < 30000;
+
+  // URL may stay on /home: Spaces often open as a dock overlay without navigating to /i/spaces/<id>.
+  const SPACE_UI_SEL = [
+    '[data-testid="SpaceDock"]',
+    '[data-testid*="SpaceDock" i]',
+    '[data-testid*="spaceDock"]',
+    '[data-testid="space"]',
+    '[data-testid^="SpaceParticipant"]',
+    '[data-testid*="AudioSpace"]',
+    '[data-testid="audioSpaceDock"]',
+    '[data-testid="VoiceNavBar"]',
+  ].join(",");
+  function spaceUiPresent() {
     try { return !!(document.body && document.querySelector(SPACE_UI_SEL)); } catch { return false; }
   }
   function spaceDetected() {
