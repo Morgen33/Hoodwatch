@@ -254,7 +254,7 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
   {
     const t = setup(); // no socket at all
     const c = cell(t.d, 1, 'dora');
-    const e = t.d.createElement('div'); e.textContent = '🔥'; c.appendChild(e);
+    const e = t.d.createElement('div'); e.textContent = '💯'; c.appendChild(e);
     await wait(2200);
     ok(t.st().count === 1 && t.st().board.get('dora') && t.st().feed[0].dom === true, 'DOM fallback counts a reaction when the socket yields nothing');
     ok(types(t.posted, 'reaction').length === 0, 'DOM-detected reactions are NOT sent to the dashboard');
@@ -347,7 +347,7 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
     Object.assign(FakeWS, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
     dom.window.WebSocket = FakeWS;
     dom.window.eval(src);
-    ok(got.some((l) => l.includes('[TappedIn] loaded v1.23.0')), 'startup console.log is [TappedIn] loaded v1.23.0');
+    ok(got.some((l) => l.includes('[TappedIn] loaded v1.24.0')), 'startup console.log is [TappedIn] loaded v1.24.0');
     ok(!!dom.window.document.querySelector('[data-tappedin]'), 'panel mounts even when body is empty-ish at start');
   }
 
@@ -414,13 +414,13 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
     cell.innerHTML = '<a href="/gina"><div data-testid="UserAvatar-Container-gina"></div></a>';
     t4.d.getElementById("dock").appendChild(cell);
     const img = t4.d.createElement("img");
-    img.alt = "❤";
-    img.src = "https://abs-0.twimg.com/emoji/v2/svg/2764.svg";
+    img.alt = "💜";
+    img.src = "https://abs-0.twimg.com/emoji/v2/svg/1f49c.svg";
     cell.appendChild(img);
     t4.hw._domProcess(img);
     // wait for DOM_WAIT_MS (1800) because socket is not healthy
     await wait(2200);
-    ok(t4.st().count === 1 && t4.st().emojiTotals.get("❤️") === 1, 'DOM img alt/src bare heart counts as ❤️, FE0F is not stripped');
+    ok(t4.st().count === 1 && t4.st().emojiTotals.get("💜") === 1, 'DOM img alt/src 💜 counts (v1.24: only the 10 official reactions)');
   }
 
   // ---- 10. debug toggle persists
