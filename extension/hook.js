@@ -2,17 +2,17 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.23.0");
+  console.log("[TappedIn] loaded v1.24.0");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.23.0";
+  const VERSION = "tappedin-1.24.0";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
   let debug = false;
   try { debug = localStorage.getItem(DEBUG_KEY) === "1"; } catch { /* storage blocked */ }
-  const diag = { sockets: [], unparsed: [], fetches: [], reqs: [], workers: [], rtc: { pcs: 0, channels: [] }, sse: [], clip: 0, dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
+  const diag = { sockets: [], unparsed: [], fetches: [], reqs: [], workers: [], rtc: { pcs: 0, channels: [] }, sse: [], ops: {}, health: { repairs: 0, promotes: 0, renderError: null }, fiber: { runs: 0, nodes: 0, fibers: 0, strong: [], weak: [], propKeys: [] }, clip: 0, dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
   const ring = (arr, item, max) => { arr.push(item); if (arr.length > max) arr.shift(); };
   const dlog = (...a) => { if (debug) console.log("%c[TappedIn]", "color:#c6ff3d;background:#0b0b0d;padding:1px 4px", ...a); };
   const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed", tabPicked: false,
@@ -70,6 +70,7 @@
       if (!o || typeof o !== "object" || depth > 14 || --budget < 0) return;
       if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
       if (o.metadata && typeof o.metadata === "object" && o.metadata.rest_id && typeof o.metadata.title === "string") spaceMeta(o);
+      else if (typeof o.rest_id === "string" && /^[0-9][A-Za-z0-9]{12}$/.test(o.rest_id) && typeof o.title === "string" && (o.state || o.is_space_available_for_replay != null || o.started_at != null)) noteCandidate(o.rest_id, "space-shaped response", { title: String(o.title).slice(0, 200), state: o.state || null });
       if (o.twitter_screen_name) {
         const rest = o.user_results && o.user_results.rest_id;
         remember(rest, o.twitter_screen_name, o.display_name);
@@ -230,7 +231,7 @@
       try {
         const url = urlOf(input);
         noteRequest(url, "fetch");
-        if (url && SPACE_API.test(url)) {
+        if (url && (SPACE_API.test(url) || spaceOpUrl(url))) {
           dlog("fetch hit", url.slice(0, 160));
           ring(diag.fetches, shortUrl(url), 20);
           const isAccess = /accessChat/i.test(url);
@@ -246,7 +247,7 @@
     try {
       const u = urlOf(url);
       noteRequest(u, "xhr");
-      if (u && SPACE_API.test(u)) {
+      if (u && (SPACE_API.test(u) || spaceOpUrl(u))) {
         dlog("xhr hit", u.slice(0, 160));
         ring(diag.fetches, "xhr " + shortUrl(u), 20);
         this.addEventListener("load", () => {
@@ -1054,7 +1055,7 @@
   const PANEL_TEXT_RE = /request to speak|[\d.,]+\s*[KkMm]?\s+listening\b|\bco-?host\b|\bspeakers?\b|\blistening\b/i;
   const LISTEN_RE = /([\d][\d.,]*)\s*([KkMm])?\s+listening\b/i;
   const panel = { el: null, at: 0, seenAt: 0, goneAt: 0, reasons: [], title: null, hostName: null, hostHandle: null, listeners: null, hrefRoom: null,
-    leaveClicked: 0, roomVia: null, joinedRoom: null, lastOcc: null, ended: [] };
+    leaveClicked: 0, fiberRoom: null, roomVia: null, joinedRoom: null, lastOcc: null, ended: [] };
   const candidates = new Map(); // id -> { id, src: [..], t, title, state, strong }
   function noteCandidate(id, src, extra) {
     if (!id || !/^[A-Za-z0-9]{8,20}$/.test(String(id))) return;
@@ -1067,10 +1068,19 @@
     panelCheckedAt = 0; // look again on the next check
     if (candidates.size > 60) candidates.delete(candidates.keys().next().value);
   }
+  const GQL_OP = /\/graphql\/[^/?#]+\/([A-Za-z0-9_]+)/;
+  const spaceOpUrl = (url) => { const m = GQL_OP.exec(url || ""); return !!m && /space|broadcast|audio|periscope|live/i.test(m[1]); };
+  const PSCP_URL = /live_video_stream|proxsee|pscp\.tv|periscope|accessChat|\/broadcasts?\b|\/spaces?\b/i;
   function noteRequest(url, how) {
     if (!url) return;
     try {
       ring(diag.reqs, (how === "xhr" ? "xhr " : "") + shortUrl(url), 60);
+      const op = GQL_OP.exec(url);
+      if (op && Object.keys(diag.ops).length < 150) diag.ops[op[1]] = (diag.ops[op[1]] || 0) + 1; // GraphQL operation names only
+      if (PSCP_URL.test(url) && !/AudioSpace/i.test(url)) {
+        const q = /[?&](?:broadcast_id|space_id|room_id|room|media_key|id)=([A-Za-z0-9]{8,20})(?:&|$)/.exec(url) || /\/(?:broadcasts?|spaces?|rooms?)\/([A-Za-z0-9]{8,20})(?:[/?#]|$)/.exec(url);
+        if (q) noteCandidate(q[1], "pscp request");
+      }
       if (/AudioSpace|Broadcast|\/spaces?\b/i.test(url)) {
         let q = url; try { q = decodeURIComponent(url); } catch { /* keep raw */ }
         const m = /"(?:id|space_id|rest_id|broadcast_id)"\s*:\s*"([A-Za-z0-9]{8,20})"/.exec(q) || SPACE_LINK.exec(q);
@@ -1181,6 +1191,7 @@
   const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").replace(/[…\.]+$/, "").trim();
   function pickRoom() {
     if (panel.hrefRoom) return { id: panel.hrefRoom, why: "link in the Space panel" };
+    if (panel.fiberRoom) return { id: panel.fiberRoom, why: "React data in the Space panel" };
     const now = Date.now();
     const strong = [...candidates.values()].filter((c) => c.strong && now - c.t < 120000 && c.t >= panel.seenAt - 30000);
     if (strong.length) return { id: strong[strong.length - 1].id, why: "copied Space link" };
@@ -1207,6 +1218,7 @@
       panel.el = el; panel.at = now; panel.goneAt = 0;
       const info = readPanel(el);
       Object.assign(panel, info);
+      if (!state.room && !urlRoom() && !panel.hrefRoom && !panel.fiberRoom && now - fiberAt > 2500) { fiberAt = now; try { fiberScan(); } catch (e) { dlog("fiber scan error", e); } }
       if (!state.room && !urlRoom()) {
         const pick = pickRoom();
         if (pick) joinRoom(pick.id, pick.why, panel.title);
@@ -1225,7 +1237,7 @@
     if (now - panel.goneAt < grace) return;
     if (minimizedDockPresent()) return;
     const room = state.room;
-    panel.el = null; panel.goneAt = 0; panel.hrefRoom = null; panel.lastOcc = null; panel.leaveClicked = 0;
+    panel.el = null; panel.goneAt = 0; panel.hrefRoom = null; panel.fiberRoom = null; diag.fiber.runs = 0; panel.lastOcc = null; panel.leaveClicked = 0;
     if (room && room === panel.joinedRoom && !urlRoom()) {
       dlog("Space panel closed, ending", room);
       ring(panel.ended, { room, t: new Date().toISOString() }, 5);
@@ -1247,6 +1259,98 @@
       if (norm(el.textContent) === want && visible(el)) return true;
     }
     return false;
+  }
+  // ---------- v1.24: where is the Space id? Read-only look at the data React gave the panel ----------
+  const FIBER_SKIP = new Set(["stateNode", "_owner", "return", "child", "sibling", "alternate", "ref", "_debugOwner", "_debugSource", "_store", "updateQueue", "dependencies", "_reactInternals", "__proto__"]);
+  const SECRETISH = /token|secret|auth|cookie|csrf|password|bearer|signature/i;
+  const SPACE_ID = /^[0-9][A-Za-z0-9]{12}$/;
+  const STRONG_KEY = /broadcast|space|audio|media_?key|room/i;
+  function fiberKey(el, prefix) { try { for (const k of Object.keys(el)) if (k.startsWith(prefix)) return k; } catch { /* ignore */ } return null; }
+  function scanProps(root, label, ctx) {
+    const stack = [[root, label, 0]];
+    while (stack.length && ctx.nodes < ctx.max) {
+      const [o, path, depth] = stack.pop();
+      ctx.nodes++;
+      if (!o || typeof o !== "object" || ctx.seen.has(o)) continue;
+      ctx.seen.add(o);
+      if (typeof o.nodeType === "number" || (typeof Window !== "undefined" && o instanceof Window)) continue;
+      const isArr = Array.isArray(o);
+      let keys; try { keys = Object.keys(o); } catch { continue; }
+      if (!isArr && ctx.title && typeof o.title === "string" && norm(o.title) === ctx.title) {
+        for (const k of ["rest_id", "id", "broadcast_id", "broadcastId", "space_id", "spaceId"]) if (typeof o[k] === "string" && SPACE_ID.test(o[k])) ctx.found.push({ id: o[k], path: path + "." + k, strong: true, how: "title" });
+      }
+      for (const k of keys.slice(0, 60)) {
+        if (FIBER_SKIP.has(k) || (!isArr && SECRETISH.test(k))) continue;
+        let v; try { v = o[k]; } catch { continue; }
+        if (typeof v === "string") {
+          if (v.length > 400) continue;
+          const m = SPACE_LINK.exec(v);
+          if (m) { ctx.found.push({ id: m[1], path: path + "." + k, strong: true, how: "link" }); continue; }
+          if (SPACE_ID.test(v) && /[A-Za-z]/.test(v) && (/^(?:id|rest_id|restId|key)$/i.test(k) || STRONG_KEY.test(k))) ctx.found.push({ id: v, path: path + "." + k, strong: STRONG_KEY.test(k) && !/^(?:id|rest_id|restId)$/i.test(k), how: "key" });
+        } else if (v && typeof v === "object" && depth < 6 && typeof v.nodeType !== "number") stack.push([v, path + "." + (isArr ? "[]" : k), depth + 1]);
+      }
+    }
+  }
+  let fiberAt = 0;
+  function fiberScan() {
+    const f = diag.fiber;
+    if (!panel.el || f.runs >= 60) return;
+    f.runs++;
+    const ctx = { nodes: 0, max: 6000, seen: new WeakSet(), found: [], title: panel.title ? norm(panel.title) : null };
+    const els = [];
+    let a = panel.el;
+    for (let i = 0; a && a !== document.documentElement && i < 9; i++, a = a.parentElement) els.push(a);
+    try { els.push(...[...panel.el.querySelectorAll("button, [role=\"button\"], a")].slice(0, 16)); } catch { /* ignore */ }
+    const keys = new Set();
+    for (const el of els) {
+      const fk = fiberKey(el, "__reactFiber$"), pk = fiberKey(el, "__reactProps$");
+      if (pk) { try { scanProps(el[pk], "props", ctx); if (el === panel.el) Object.keys(el[pk]).slice(0, 30).forEach((k) => keys.add(k)); } catch { /* ignore */ } }
+      if (!fk) continue;
+      f.fibers++;
+      let fib = el[fk];
+      for (let i = 0; fib && i < 10 && ctx.nodes < ctx.max; i++, fib = fib.return) {
+        try {
+          if (fib.memoizedProps) { scanProps(fib.memoizedProps, "fiber" + i, ctx); if (i < 3) Object.keys(fib.memoizedProps).slice(0, 20).forEach((k) => keys.add(k)); }
+          let st = fib.memoizedState;
+          for (let j = 0; st && typeof st === "object" && j < 8; j++, st = st.next) if (st.memoizedState && typeof st.memoizedState === "object") scanProps(st.memoizedState, "hook" + i + "." + j, ctx);
+        } catch { /* ignore */ }
+      }
+    }
+    f.nodes += ctx.nodes;
+    f.propKeys = [...new Set([...f.propKeys, ...keys])].filter((k) => !SECRETISH.test(k)).slice(0, 60);
+    for (const hit of ctx.found) {
+      const item = { id: hit.id, path: hit.path.slice(0, 80), how: hit.how };
+      const list = hit.strong ? f.strong : f.weak;
+      if (!list.some((x) => x.id === item.id)) { list.push(item); if (list.length > 12) list.shift(); }
+      if (hit.strong) { noteCandidate(hit.id, "react data", { strong: false }); if (!panel.fiberRoom) panel.fiberRoom = hit.id; }
+    }
+  }
+
+  // ---------- v1.24: keep our own panel on screen ----------
+  let lastDialogs = -1;
+  function promoteToTop() {
+    try {
+      if (!root || typeof root.showPopover !== "function") return;
+      try { root.hidePopover(); } catch { /* not open */ }
+      root.showPopover();
+      diag.health.promotes++;
+    } catch { /* ignore */ }
+  }
+  function panelHealth() {
+    if (!root || !root.isConnected) return;
+    try {
+      const dialogs = document.querySelectorAll("dialog[open], [aria-modal=\"true\"]").length;
+      if (dialogs !== lastDialogs) { if (lastDialogs !== -1 && dialogs > lastDialogs) promoteToTop(); lastDialogs = dialogs; } // a dialog opened after us would cover us
+      if (noLayout()) return;
+      const cs = getComputedStyle(root);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.1) {
+        root.style.setProperty("display", "flex", "important"); root.style.setProperty("visibility", "visible", "important"); root.style.setProperty("opacity", "1", "important");
+        diag.health.repairs++;
+      }
+      const r = root.getBoundingClientRect();
+      const off = r.width < 2 || r.height < 2 || r.right < 12 || r.bottom < 12 || r.left > vw() - 12 || r.top > vh() - 12;
+      if (off && diag.health.repairs < 30) { pos = null; size = null; savePos(); saveSize(); applyPos(); diag.health.repairs++; }
+    } catch { /* ignore */ }
   }
   function panelPresent() { panelTick(!!(panel.el && !panel.el.isConnected)); return !!panel.el && !panel.goneAt; }
   function spaceDetected() {
@@ -1324,9 +1428,21 @@
   function inlineInName(el) {
     const p = el.parentElement;
     if (!p) return false;
-    for (let n = p.firstChild; n; n = n.nextSibling) if (n !== el && n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.nodeValue)) return true;
+    // names: letters/digits next to it, as text or in a sibling element (X draws emoji inside names as images)
+    for (let n = p.firstChild; n; n = n.nextSibling) {
+      if (n === el) continue;
+      if (n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.nodeValue)) return true;
+      if (n.nodeType === 1 && /[\p{L}\p{N}]/u.test(n.textContent || "")) return true;
+    }
     return false;
   }
+  // v1.24: the on-screen fallback only trusts the Space panel itself. The "Live on X" sidebar, the timeline and other
+  // people's names (flags, hearts) were being counted as reactions.
+  function inPanelScope(el) {
+    if (panel.el && panel.el.isConnected) return panel.el.contains(el);
+    return !!urlRoom() && !el.closest("aside, [role=\"complementary\"], [data-testid=\"sidebarColumn\"]");
+  }
+  const NOT_ANIMATION = "a, button, [role=\"button\"], [role=\"link\"], [role=\"menu\"], [role=\"menuitem\"], [role=\"listbox\"], [role=\"option\"], [role=\"tooltip\"], [role=\"tab\"], label";
   function domProcess(root) {
     const cands = domCandidates(root);
     if (!cands.length) return;
@@ -1337,9 +1453,13 @@
       if (el.closest && el.closest(DOM_EXCLUDE)) why = "excluded container";
       else if (inlineInName(el)) why = "inline in a name";
       else if (!inSpaceContext()) why = "not in a Space";
+      else if (!inPanelScope(el)) why = "outside the Space panel";
+      else if (el.closest && el.closest(NOT_ANIMATION)) why = "inside a button, link or menu";
       if (why) { dlog("DOM reject:", why, c.emoji); continue; }
       const now = Date.now();
-      const e = normalizeEmoji(c.emoji) || c.emoji;
+      // only X's 10 Space reactions; skin tones fold into the base. Any heart other than 💜 is dropped.
+      const e = baseEmoji(normalizeEmoji(c.emoji) || c.emoji);
+      if (!SPACE_REACTIONS.includes(e)) { dlog("DOM reject: not one of X's Space reactions", c.emoji); continue; }
       const prev = domSeen.get(el);
       if (prev && prev.e === e && now - prev.t < 1500) continue;
       domSeen.set(el, { e, t: now });
@@ -1367,7 +1487,9 @@
     new MutationObserver((records) => {
       if (!inSpaceContext()) return;
       const roots = new Set();
+      const scoped = panel.el && panel.el.isConnected ? panel.el : null;
       for (const rec of records) {
+        if (scoped && rec.target && rec.target.nodeType && !scoped.contains(rec.target) && !rec.target.contains(scoped)) continue; // sidebar, timeline: not the Space
         if (rec.type === "childList") rec.addedNodes.forEach((n) => { if (n.nodeType === 1 || n.nodeType === 3) roots.add(n); });
         else if (rec.type === "characterData") { if (rec.target.parentElement) roots.add(rec.target.parentElement); }
         else if (rec.type === "attributes") roots.add(rec.target);
@@ -1723,7 +1845,7 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || !e.data[TAG] || e.data.dir !== "in") return;
     if (e.data.type === "sync") { state.sync = e.data.data; render(); }
-    if (e.data.type === "plan") { setPlan(e.data.data); render(); }
+    if (e.data.type === "plan") { setPlan(e.data.data); render(); panelHealth(); }
     if (e.data.type === "chatframe" || e.data.type === "chathistory" || e.data.type === "chatstatus") onChatMessage(e.data.type, e.data.data);
   });
 
@@ -1875,6 +1997,7 @@
   function checkSpace() {
     attachPanel();
     try { panelTick(!!(panel.el && !panel.el.isConnected)); } catch (e) { dlog("panel tick error", e); }
+    panelHealth();
     const now = spaceDetected();
     if (now !== lastSpaceSeen) {
       lastSpaceSeen = now;
@@ -2144,7 +2267,7 @@
     try { detect = detectInfo(); } catch (e) { detect = { error: String(e && e.message || e).slice(0, 120) }; }
     return {
       v: VERSION, url: location.origin + location.pathname, plan: state.plan.plan + "/" + state.plan.state, room: state.room, urlRoom: urlRoom(), connected: state.connected, space: spaceDetected(),
-      detect, knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, requests: diag.reqs, workers: diag.workers, rtc: diag.rtc, sse: diag.sse, clipboardLinks: diag.clip,
+      detect, knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, requests: diag.reqs, graphqlOps: diag.ops, fiber: diag.fiber, health: diag.health, workers: diag.workers, rtc: diag.rtc, sse: diag.sse, clipboardLinks: diag.clip,
       own: diag.own, poll: { via: diag.poll.via, http: diag.poll.http, keys: diag.poll.keys, total: diag.poll.total, kept: diag.poll.kept, rounds: diag.poll.rounds, lastError: diag.poll.lastError, status: diag.poll.status },
       chatPass: diag.chat, unparsedFrames: diag.unparsed.slice(-10), domCandidates: diag.dom, samples: unresolvedSamples,
     };
@@ -2164,7 +2287,15 @@
 
   function render() {
     if (!root) return;
-    try { renderInner(); } catch (err) { console.error("[TappedIn] render error", err); }
+    try { renderInner(); diag.health.renderError = null; } catch (err) {
+      console.error("[TappedIn] render error", err);
+      diag.health.renderError = String((err && err.message) || err).slice(0, 160);
+      // never leave a half-drawn or blank panel: show a minimal one with the debug button
+      try {
+        root.replaceChildren(h("strong", { style: { fontSize: "13px" } }, "⠿ tapped", h("span", { style: { color: "#c6ff3d" } }, "in")),
+          h("div", { style: { fontSize: "11px", color: "#ff4d6d", marginTop: "4px" } }, "display hiccup — click copy debug"), h("div", { style: { marginTop: "6px" } }, btn("copy debug", copyDebug)));
+      } catch { /* ignore */ }
+    }
   }
   function renderInner() {
     const pill = isPill();
@@ -2274,7 +2405,7 @@
     _parse: parse, _parseAll: parseAll, _learn: learn, _ids: ids, _roster: roster, _state: state, _wholeEmoji: wholeEmoji,
     _setPlan: (p) => { setPlan(p); render(); }, _startGiveaway: startGiveaway, _plan: () => state.plan, _can: can, _normalizeEmoji: normalizeEmoji, _qualify: qualify, _graphemes: graphemes, _mergeEmojiKeys: mergeEmojiKeys, _baseEmoji: baseEmoji, _buildPost: buildPost, _postToJumbotron: postToJumbotron, _drawCard: drawCard, _countToward: countToward, _giveawayChoices: giveawayChoices, _givePool: givePool, _give: give, _namedPeople: namedPeople, _parseGiveHandles: parseGiveHandles, _drawFair: drawFair, SPACE_REACTIONS,
     _handleFrame: handleFrame, _onAccessChat: onAccessChat, _ownChat: ownChat, _takeHistory: takeHistory, _parseDeepAll: parseDeepAll, _onChatMessage: onChatMessage, _domProcess: domProcess, _urlRoom: urlRoom,
-    _spaceDetected: spaceDetected, _panel: panel, _panelTick: panelTick, _candidates: candidates, _findPanel: findPanel, _detectInfo: detectInfo, _statusText: statusText, _attach: attachPanel, _checkSpace: checkSpace,
+    _spaceDetected: spaceDetected, _fiberScan: fiberScan, _panelHealth: panelHealth, _panel: panel, _panelTick: panelTick, _candidates: candidates, _findPanel: findPanel, _detectInfo: detectInfo, _statusText: statusText, _attach: attachPanel, _checkSpace: checkSpace,
     _applyPos: applyPos, _resetLayout: resetLayout, _sizeLimits: sizeLimits,
     _setPanelBox: (box) => {
       if (!box) { resetLayout(); return; }
