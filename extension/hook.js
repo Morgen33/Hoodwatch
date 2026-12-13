@@ -1,960 +1,105 @@
-// Runs in the page (MAIN world) so it can see the Space's chat websocket.
-// Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
-(function () {
-  "use strict";
-  if (window.__hoodwatch) return;
-
-  const TAG = "__hoodwatch__";
-  const SUB = "__tappedin_sub__";
-  const plainFetch = window.fetch.bind(window); // untouched copy for polling X's chat history
-  let IS_TOP = true; try { IS_TOP = window.top === window; } catch { IS_TOP = false; }
-  const ALLOWED_SUB_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*(pscp\.tv|periscope\.tv|x\.com|twitter\.com)$/i;
-  function toTop(msg) { try { window.top.postMessage({ [SUB]: true, ...msg }, "*"); } catch { /* ignore */ } }
-  const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed" };
-
-  const safe = (t) => { if (t && typeof t === "object") return t; try { return JSON.parse(t); } catch { return null; } };
-  const post = (type, data) => window.postMessage({ [TAG]: true, dir: "out", type, data }, "*");
-
-  // ---------- id -> @handle directory ----------
-  // Some reactions arrive with only an account id. We learn id->handle pairs from chat frames that do carry a
-  // handle and from the Space participant list X loads on the page, then fill the gaps (here and on the dashboard).
-  const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
-  const ids = new Map();
-  const unresolvedSamples = []; // raw frames for reactions we couldn't name (for the debug button)
-
-  function remember(id, username, displayName) {
-    if (id == null || !username || !HANDLE.test(username)) return;
-    const k = String(id);
-    const prev = ids.get(k);
-    if (prev && prev.username === username) return;
-    if (ids.size > 20000) ids.clear();
-    ids.set(k, { username, displayName: displayName || null });
-    if (state.room) post("name", { room: state.room, userId: k, username, displayName: displayName || null });
-    backfillLocal(k, username, displayName);
+[... earlier output omitted: 971 lines, 49179 characters dropped from the start ...]
+    try { return !!(document.body && document.querySelector(SPACE_UI_SEL)); } catch { return false; }
   }
-
-  function lookup(...keys) {
-    for (const k of keys) if (k != null && ids.has(String(k))) return ids.get(String(k));
-    return null;
+  function spaceDetected() {
+    return !!(state.connected || state.room || urlRoom() || spaceUiPresent());
   }
-
-  function backfillLocal(id, username, displayName) {
-    let changed = false;
-    for (const r of state.feed) {
-      if (!r.username && r.userId === id) { r.username = username; r.displayName = r.displayName || displayName || null; changed = true; }
-    }
-    const old = state.board.get("id:" + id);
-    if (old) {
-      state.board.delete("id:" + id);
-      const cur = state.board.get(username.toLowerCase());
-      if (cur) { cur.total += old.total; for (const [e, n] of Object.entries(old.emojis || {})) cur.emojis[e] = (cur.emojis[e] || 0) + n; }
-      else state.board.set(username.toLowerCase(), { ...old, username, displayName: old.displayName || displayName || null });
-      changed = true;
-    }
-    if (changed) render();
+  function inSpaceContext() { return spaceDetected(); }
+  function handleFromHref(href) {
+    const m = /^(?:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com)?\/([A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/.exec(href || "");
+    return m && !DOM_RESERVED.has(m[1].toLowerCase()) ? m[1] : null;
   }
-
-  // Walk JSON the page fetched about the Space and pick out every participant we can.
-  function learn(json) {
-    let budget = 20000;
-    (function walk(o, depth) {
-      if (!o || typeof o !== "object" || depth > 14 || --budget < 0) return;
-      if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
-      if (o.metadata && typeof o.metadata === "object" && o.metadata.rest_id && typeof o.metadata.title === "string") spaceMeta(o);
-      if (o.twitter_screen_name) {
-        const rest = o.user_results && o.user_results.rest_id;
-        remember(rest, o.twitter_screen_name, o.display_name);
-        remember(o.periscope_user_id, o.twitter_screen_name, o.display_name);
-        remember(o.user_id, o.twitter_screen_name, o.display_name);
-      }
-      if (o.rest_id) {
-        const sn = (o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name);
-        const nm = (o.core && o.core.name) || (o.legacy && o.legacy.name);
-        if (sn) remember(o.rest_id, sn, nm);
-      }
-      if (o.twitter_id && o.username) remember(o.twitter_id, o.username, o.display_name || o.displayName);
-      for (const k in o) walk(o[k], depth + 1);
-    })(json, 0);
+  function handlesIn(node) {
+    const out = new Set();
+    const t = node.getAttribute && node.getAttribute("data-testid");
+    if (t && t.indexOf("UserAvatar-Container-") === 0) out.add(t.slice(21));
+    if (node.tagName === "A") { const h = handleFromHref(node.getAttribute("href")); if (h) out.add(h); }
+    node.querySelectorAll("[data-testid^=\"UserAvatar-Container-\"]").forEach((e) => out.add(e.getAttribute("data-testid").slice(21)));
+    node.querySelectorAll("a[href]").forEach((a) => { const h = handleFromHref(a.getAttribute("href")); if (h) out.add(h); });
+    return [...out].filter((h) => HANDLE.test(h));
   }
-
-  // X's Space info (AudioSpaceById): the real title, who's hosting, and whether it has ended.
-  const metas = new Map();
-  let lastMetaKey = null, joinedHint = null;
-  function spaceMeta(space) {
-    const m = space.metadata;
-    const person = (x) => {
-      if (!x) return null;
-      const r = x.user_results && x.user_results.result;
-      const handle = x.twitter_screen_name || (r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name))) || null;
-      if (!handle) return null;
-      return {
-        handle,
-        name: x.display_name || (r && ((r.core && r.core.name) || (r.legacy && r.legacy.name))) || null,
-        avatar: x.avatar_url || (r && ((r.avatar && r.avatar.image_url) || (r.legacy && r.legacy.profile_image_url_https))) || null,
-      };
-    };
-    const c = m.creator_results && m.creator_results.result;
-    const creator = c ? person({ user_results: { result: c } }) : null;
-    const parts = space.participants || {};
-    const admins = (parts.admins || []).map(person).filter(Boolean);
-    const speakers = (parts.speakers || []).map(person).filter(Boolean);
-    const host = creator || admins[0] || null;
-    const cohosts = admins.filter((a) => !host || a.handle.toLowerCase() !== host.handle.toLowerCase());
-    const num = (v) => (typeof v === "number" ? v : v != null && /^\d+$/.test(String(v)) ? Number(v) : null);
-    const meta = {
-      title: String(m.title || "").slice(0, 200) || null,
-      host_handle: host && host.handle, host_name: host && host.name, host_avatar: host && host.avatar,
-      state: m.state || null,
-      cohosts: cohosts.slice(0, 20),
-      speakers: speakers.slice(0, 40),
-      total_live_listeners: num(m.total_live_listeners),
-      total_replay_watched: num(m.total_replay_watched),
-      replay_available: m.is_space_available_for_replay ?? null,
-      x_started_at: num(m.started_at),
-      x_ended_at: num(m.ended_at),
-      participants_total: num(parts.total),
-    };
-    const key = String(m.rest_id);
-    const prev = metas.get(key);
-    // keep the richest speaker/co-host lists we've seen (people drop off stage over time)
-    if (prev) {
-      const merge = (a, b) => { const seen = new Map(); for (const x of [...(a || []), ...(b || [])]) seen.set(x.handle.toLowerCase(), x); return [...seen.values()].slice(0, 60); };
-      meta.cohosts = merge(prev.cohosts, meta.cohosts).filter((x) => !meta.host_handle || x.handle.toLowerCase() !== meta.host_handle.toLowerCase());
-      meta.speakers = merge(prev.speakers, meta.speakers);
-      for (const k of Object.keys(meta)) if (meta[k] == null && prev[k] != null) meta[k] = prev[k];
-    }
-    if (prev && JSON.stringify(prev) === JSON.stringify(meta)) return;
-    metas.set(key, meta);
-    lastMetaKey = key;
-    // only the Space you're actually in goes to the dashboard (X loads info for every Space card on the timeline)
-    if (key === state.room) { post("meta", { room: key, meta }); state.title = meta.title; state.host = meta.host_handle; render(); }
-  }
-
-  const SPACE_API = /AudioSpace|audiospace|live_video_stream|\/spaces?\b|chatnow|Participants/i;
-  const MEDIA = /\.(aac|m3u8|ts|mp4|m4s|jpe?g|png|webp|gif|svg|css|js|woff2?|ico)$/i;
-  const httpSeen = [];
-  function trackHttp(url, where) {
-    try {
-      const u = String(url).split("?")[0];
-      if (MEDIA.test(u) || /\/(jot|1\.1\/jot|client_event|log)\b/i.test(u)) return;
-      const tag = (where ? where + " " : "") + u;
-      if (!httpSeen.includes(tag) && httpSeen.length < 90) httpSeen.push(tag);
-    } catch { /* ignore */ }
-  }
-
-  // Describe a value without keeping secrets: URLs become host+path, other strings just their length.
-  function shape(v) {
-    if (v == null) return v;
-    if (typeof v === "string") return /^(https?|wss?):\/\//i.test(v) ? v.split("?")[0].slice(0, 200) : `str(${v.length})`;
-    if (typeof v !== "object") return v;
-    if (Array.isArray(v)) return `array(${v.length})`;
-    const o = {}; for (const [k, x] of Object.entries(v).slice(0, 20)) o[k] = typeof x === "object" && x ? (Array.isArray(x) ? `array(${x.length})` : "{" + Object.keys(x).slice(0, 12).join(",") + "}") : shape(x);
-    return o;
-  }
-
-  // the moment you join: X's chat-access reply names the chat room (the Space id). Never keeps tokens.
-  function onAccessChat(j) {
-    try {
-      const pick = {};
-      for (const [k, v] of Object.entries(j || {})) if (!/token|key|signature/i.test(k)) pick[k] = shape(v);
-      diag.chat = { keys: Object.keys(j || {}), ...pick };
-      const rid = j && (j.room_id || j.roomId || j.room);
-      joinedHint = (typeof rid === "string" && /^[A-Za-z0-9_-]{6,40}$/.test(rid)) ? rid : (spaceFromUrl() || lastMetaKey);
-      joinRoom(joinedHint);
-      if (IS_TOP && j && typeof j.access_token === "string" && typeof j.endpoint === "string") ownChat.start(j.endpoint, j.access_token, joinedHint);
-    } catch { /* ignore */ }
-  }
-
-  // X's page no longer opens the Space chat itself: x.com's security rules now block the page from connecting to
-  // X's chat servers. X still hands the browser a chat pass, so the extension's background process (which those
-  // page rules don't cover) opens the same read-only chat connection X's app used to: it authenticates, joins the
-  // room and only listens. Nothing is ever sent into the Space. Frames come back here for the normal parsing.
-  const ownChat = {
-    cfg: null, timer: null,
-    start(endpoint, token, room) {
-      if (!/^https:\/\/[a-z0-9.-]+\.pscp\.tv\/?$/i.test(endpoint) || !room) { diag.own.status = "skipped: unexpected endpoint"; return; }
-      if (diag.hooked > 0) { diag.own.status = "not needed: X opened the chat itself"; return; }
-      this.cfg = { endpoint, token, room };
-      diag.own.status = "asking extension to connect"; diag.own.opens++;
-      post("chatopen", this.cfg);
-      // keep the background awake and let it reconnect if Chrome restarted it
-      clearInterval(this.timer);
-      this.timer = setInterval(() => { if (this.cfg) post("chatopen", this.cfg); }, 20000);
-      // and, in parallel, ask X's chat server for new messages every few seconds over a normal web request
-      this.joinedAt = Date.now(); this.cursor = ""; this.via = "page"; this.fails = 0; this.rounds = 0; this.sinceMode = "ms"; diag.poll.since = "ms";
-      clearTimeout(this.pollTimer); this.pollTimer = setTimeout(() => this.poll(), 1500);
-    },
-    async poll() {
-      const cfg = this.cfg;
-      if (!cfg) return;
-      if (diag.own.frames > 0 && /listening/.test(diag.own.status)) { diag.poll.status = "not needed: live connection works"; return; }
-      const sinceMs = this.joinedAt - 30000;
-      const since = this.sinceMode === "ns" ? sinceMs * 1e6 : this.sinceMode === "s" ? Math.floor(sinceMs / 1000) : sinceMs;
-      const req = { access_token: cfg.token, cursor: this.cursor, limit: 1000, quick_get: true, since };
-      if (this.via === "background") { post("chatpoll", { ...cfg, cursor: this.cursor, since }); this.pollTimer = setTimeout(() => this.poll(), 3000); return; }
-      let delay = 3000;
-      try {
-        const r = await plainFetch(cfg.endpoint.replace(/\/$/, "") + "/chatapi/v1/history", {
-          method: "POST", headers: { "content-type": "application/json" }, credentials: "omit", body: JSON.stringify(req),
-        });
-        diag.poll.http = r.status; diag.poll.via = "page";
-        const j = await r.json().catch(() => null);
-        if (!r.ok || !j) throw new Error("http " + r.status);
-        this.fails = 0;
-        delay = this.afterPage(j);
-      } catch (e) {
-        diag.poll.lastError = String(e && e.message || e).slice(0, 120);
-        // a blocked cross-site read: let the extension background do the request instead
-        if (++this.fails >= 2 && this.via === "page") { this.via = "background"; diag.poll.via = "background"; }
-      }
-      if (this.cfg === cfg) this.pollTimer = setTimeout(() => this.poll(), delay);
-    },
-    // returns how long to wait before the next check: fast while catching up to "now", 3s once caught up
-    afterPage(j) {
-      const info = takeHistory(j, "poll");
-      const oldCursor = this.cursor;
-      if (typeof j.cursor === "string") this.cursor = j.cursor;
-      const behind = info.newest && info.newest < this.joinedAt - 60000;
-      diag.poll.lagMin = info.newest ? Math.round((Date.now() - info.newest) / 60000) : diag.poll.lagMin;
-      if (behind && this.rounds === 1 && this.sinceMode !== "none") {
-        // the server ignored "since" in this unit: try the next unit, then give up on it and fast-forward
-        this.sinceMode = this.sinceMode === "ms" ? "ns" : this.sinceMode === "ns" ? "s" : "none";
-        diag.poll.since = this.sinceMode; this.rounds = 0; this.cursor = this.sinceMode === "none" ? this.cursor : "";
-        return 100;
-      }
-      if (behind && this.cursor && this.cursor !== oldCursor && info.count > 0) { diag.poll.catchUpPages = (diag.poll.catchUpPages || 0) + 1; return 60; }
-      return 3000;
-    },
-    stop(why) {
-      clearInterval(this.timer); this.timer = null;
-      clearTimeout(this.pollTimer); this.pollTimer = null;
-      if (this.cfg) post("chatclose", { room: this.cfg.room });
-      this.cfg = null;
-      if (why) diag.own.status = "stopped: " + why;
-    },
-    get ws() { return this.cfg; }, // truthy while active (used by the "X opened it itself" check)
-  };
-
-  const seenMsgs = new Set();
-  function msgKey(m) { try { return typeof m === "string" ? m : (typeof m.payload === "string" ? m.payload : JSON.stringify(m)); } catch { return null; } }
-  function firstTime(k) {
-    if (!k) return true;
-    if (seenMsgs.has(k)) return false;
-    seenMsgs.add(k); if (seenMsgs.size > 20000) seenMsgs.clear();
-    return true;
-  }
-  function msgTime(m) { // ms, or null
-    try {
-      const p = safe(m.payload) || m; const b = safe(p && p.body) || {};
-      const t = Number(b.timestamp || p.timestamp || m.timestamp || 0);
-      return !t ? null : t > 1e14 ? Math.round(t / 1e6) : t > 1e11 ? t : t * 1000;
-    } catch { return null; }
-  }
-  function describeMsg(m) {
-    try {
-      const p = safe(m.payload) || {}; const b = safe(p.body) || {};
-      return { k: m.kind, pk: p.kind, bt: b.type, body: typeof b.body === "string" ? b.body.slice(0, 16) : undefined,
-        who: (p.sender && p.sender.username) || b.username || undefined, ts: b.timestamp || p.timestamp || m.timestamp || undefined };
-    } catch { return { raw: String(m).slice(0, 80) }; }
-  }
-  // Count only what happened after you joined; return how far along the history we are.
-  function takeHistory(j, src) {
-    const list = Array.isArray(j) ? j : (j.messages || j.Messages || j.events || []);
-    if (!diag.poll.keys) diag.poll.keys = Array.isArray(j) ? ["(array)"] : Object.keys(j).slice(0, 12);
-    diag.poll.total += list.length;
-    ownChat.rounds = (ownChat.rounds || 0) + 1; diag.poll.rounds = (diag.poll.rounds || 0) + 1;
-    const cutoff = (ownChat.joinedAt || 0) - 30000;
-    let newest = 0;
-    for (const m of list) {
-      const t = msgTime(m);
-      if (t && t > newest) newest = t;
-      const k = msgKey(m);
-      if (!firstTime(k)) continue;
-      const old = t && t < cutoff;
-      const d = describeMsg(m);
-      if (d.bt === 2 && diag.poll.samples.length < 30) diag.poll.samples.push(Object.assign(d, { got: old ? "old" : "counted", ageMin: t ? Math.round((Date.now() - t) / 60000) : null }));
-      if (old) { diag.poll.old = (diag.poll.old || 0) + 1; continue; }
-      diag.poll.kept++;
-      if (!state.connected) { state.connected = true; render(); }
-      onFrame(typeof m === "string" ? m : JSON.stringify(m), src);
-    }
-    if (newest) diag.poll.newestAgeMin = Math.round((Date.now() - newest) / 60000);
-    return { newest, count: list.length };
-  }
-
-  // Long-running responses (live event streams): read a copy as it arrives and look for reactions.
-  const STREAMY = /live_pipeline|subscri|stream|events|pubsub|realtime|chat|livechat|LiveChat|broadcast|guest/i;
-  function tapStream(resp, label) {
-    try {
-      if (!resp || !resp.ok || !resp.body) return;
-      const ct = (resp.headers && resp.headers.get("content-type")) || "";
-      if (/image|audio|video|octet-stream|javascript|css|font/i.test(ct)) return;
-      const reader = resp.clone().body.getReader();
-      const d = new TextDecoder();
-      let buf = "", total = 0;
-      diag.streams.push(label + " " + (ct.split(";")[0] || "?"));
-      if (diag.streams.length > 30) diag.streams.shift();
-      (function pump() {
-        reader.read().then(({ done, value }) => {
-          if (done) { if (buf.trim()) streamLine(buf, label); return; }
-          total += value ? value.byteLength : 0;
-          if (total > 50e6) { reader.cancel().catch(() => {}); return; }
-          buf += d.decode(value, { stream: true });
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) { streamLine(buf.slice(0, i), label); buf = buf.slice(i + 1); }
-          if (buf.length > 200000) { streamLine(buf, label); buf = ""; }
-          pump();
-        }).catch(() => {});
-      })();
-    } catch { /* ignore */ }
-  }
-  function streamLine(line, label) {
-    let t = line.trim();
-    if (!t) return;
-    if (t.startsWith("data:")) t = t.slice(5).trim();
-    if (!(t[0] === "{" || t[0] === "[")) return;
-    try { const o = safe(t); if (o && o.topic) { const top = String(o.topic).replace(/\d{6,}/g, "#"); diag.topics[top] = (diag.topics[top] || 0) + 1; } } catch { /* ignore */ }
-    sample(diag.streamSamples, "in:" + label, t, 40);
-    onFrame(t, "http");
-  }
-
-  // Your own reactions now go out through an X request; read the emoji from it (never the auth).
-  function outgoingFromRequest(url, body) {
-    try {
-      if (/live_pipeline\/update_subscriptions/i.test(url) && typeof body === "string" && diag.subs.length < 10) {
-        diag.subs.push(decodeURIComponent(body).replace(/\d{6,}/g, "#").slice(0, 300));
-      }
-      if (!/LiveChat|livechat|reaction|chat/i.test(url) || /accessChat|authorize|login|token/i.test(url) || body == null) return;
-      const text = typeof body === "string" ? body : null;
-      if (!text) return;
-      const j = safe(text);
-      const redacted = j ? JSON.stringify(j, (k, v) => (/token|key|signature|cookie|auth|secret|password/i.test(k) ? "[hidden]" : v)) : text.replace(/[A-Za-z0-9_\-]{32,}/g, "[hidden]");
-      sample(diag.sentSamples, "out:" + String(url).split("?")[0].split("/").pop(), redacted, 8);
-      const emoji = state.room && (outgoingReaction(text) || outgoingDeep(text) || shortEmoji(safe(text)));
-      if (emoji) {
-        const me = self();
-        selfSent.push({ emoji, ts: Date.now() }); if (selfSent.length > 50) selfSent.shift();
-        addReaction({ ts: Date.now(), emoji, username: me.username, displayName: me.displayName, userId: me.id });
-        render();
-      }
-    } catch { /* ignore */ }
-  }
-  function shortEmoji(o) {
-    let e = null, budget = 200;
-    (function walk(x, depth) {
-      if (e || depth > 6 || --budget < 0 || !x) return;
-      if (typeof x === "string") { if (x.length > 1 && (x[0] === "{" || x[0] === "[")) walk(safe(x), depth + 1); return; }
-      if (typeof x !== "object") return;
-      for (const [k, v] of Object.entries(x)) {
-        if (typeof v === "string" && /^(body|text|emoji|reaction|message|content)$/i.test(k) && v.length <= 16 && EMOJI_ISH.test(v)) { e = v; return; }
-      }
-      for (const k in x) walk(x[k], depth + 1);
-    })(o, 0);
-    return e;
-  }
-
-  function wrapFetch(win, where) {
-    const nf = win.fetch;
-    if (!nf || nf.__ti) return;
-    const wrapped = function (input, init) {
-      const p = nf.apply(this, arguments);
-      try {
-        const url = typeof input === "string" ? input : input && input.url;
-        if (url) {
-          trackHttp(url, where);
-          if (/stopWatching/i.test(url) && IS_TOP) { ownChat.stop("left the Space"); state.connected = false; if (state.room) post("leave", { room: state.room }); render(); }
-          if (init && init.body) outgoingFromRequest(url, init.body);
-          if (/accessChat/i.test(url)) p.then((r) => r.clone().json()).then(onAccessChat).catch(() => {});
-          if (VIEWER_URL.test(String(url).split("?")[0])) p.then((r) => r.clone().json()).then(onViewer).catch(() => {});
-          else if (SPACE_API.test(url)) p.then((r) => r.clone().json()).then(learn).catch(() => {});
-          if (/\.(aac|ts)(\?|$)/i.test(url)) p.then((r) => r.clone().arrayBuffer()).then((b) => audioChunk(new Uint8Array(b), "fetch")).catch(() => {});
-          if (STREAMY.test(String(url).split("?")[0]) && !/accessChat|AudioSpaceById/i.test(url)) p.then((r) => tapStream(r, (where ? where + " " : "") + String(url).split("?")[0].split("/").slice(-2).join("/"))).catch(() => {});
-        }
-      } catch { /* never break the page */ }
-      return p;
-    };
-    try { Object.defineProperty(wrapped, "__ti", { value: true }); } catch { /* ignore */ }
-    looksNative(wrapped, "fetch");
-    win.fetch = wrapped;
-  }
-
-  function wrapXhr(win, where) {
-    const X = win.XMLHttpRequest;
-    if (!X || X.prototype.open.__ti) return;
-    const xo = X.prototype.open, xs = X.prototype.send;
-    const open = function (method, url) {
-      try {
-        this.__tiUrl = String(url || "");
-        if (url) trackHttp(url, where);
-        if (url && /stopWatching/i.test(String(url)) && IS_TOP) { ownChat.stop("left the Space"); state.connected = false; if (state.room) post("leave", { room: state.room }); render(); }
-        if (url && /\.(aac|ts)(\?|$)/i.test(String(url))) {
-          this.addEventListener("load", () => {
-            try { const r = this.response; const u8 = bytesOf(r); if (u8 && typeof u8.then !== "function") audioChunk(u8, "xhr"); else if (u8) u8.then((x) => audioChunk(x, "xhr")); } catch { /* ignore */ }
-          });
-        }
-        if (url && VIEWER_URL.test(String(url).split("?")[0])) {
-          this.addEventListener("load", () => { try { onViewer(this.responseType === "json" ? this.response : safe(this.responseText)); } catch { /* ignore */ } });
-        }
-        if (url && /accessChat/i.test(String(url))) {
-          this.addEventListener("load", () => { try { onAccessChat(this.responseType === "json" ? this.response : safe(this.responseText)); } catch { /* ignore */ } });
-        } else if (url && SPACE_API.test(String(url))) {
-          this.addEventListener("load", () => {
-            try {
-              const body = this.responseType === "json" ? this.response : (this.responseType === "" || this.responseType === "text") ? safe(this.responseText) : null;
-              if (body) learn(body);
-            } catch { /* ignore */ }
-          });
-        } else if (url && STREAMY.test(String(url).split("?")[0])) {
-          let seen = 0;
-          const label = (where ? where + " " : "") + "xhr " + String(url).split("?")[0].split("/").slice(-2).join("/");
-          const read = () => {
-            try {
-              if (!(this.responseType === "" || this.responseType === "text")) return;
-              const t = this.responseText || "";
-              const chunk = t.slice(seen); seen = t.length;
-              for (const line of chunk.split("\n")) streamLine(line, label);
-            } catch { /* ignore */ }
-          };
-          this.addEventListener("progress", read);
-          this.addEventListener("load", read);
-        }
-      } catch { /* ignore */ }
-      return xo.apply(this, arguments);
-    };
-    const send = function (body) {
-      try { if (this.__tiUrl) outgoingFromRequest(this.__tiUrl, body); } catch { /* ignore */ }
-      return xs.apply(this, arguments);
-    };
-    try { Object.defineProperty(open, "__ti", { value: true }); } catch { /* ignore */ }
-    X.prototype.open = open; X.prototype.send = send;
-  }
-
-  wrapFetch(window, "");
-  wrapXhr(window, "");
-
-  // ---------- chat frame parsing ----------
-  function parse(raw) { return parseStd(raw) || parseDeep(raw); }
-
-  function parseStd(raw) {
-    const msg = safe(raw);
-    if (!msg || !msg.payload) return null;
-    const payload = safe(msg.payload);
-    if (!payload) return null;
-    const s = payload.sender || {};
-    // every frame that carries a handle teaches us its ids
-    if (s.username) { remember(s.twitter_id, s.username, s.display_name); remember(s.user_id, s.username, s.display_name); }
-    if (!payload.body) return null;
-    const body = safe(payload.body);
-    if (!body) return null;
-    if (body.username && body.remoteID) remember(body.remoteID, body.username, body.displayName);
-    if (body.guestUsername && body.guestRemoteID) remember(body.guestRemoteID, body.guestUsername);
-
-    if (body.type === 2 && body.body) {
-      const known = lookup(s.twitter_id, s.user_id, body.remoteID, body.twitter_id, body.user_id);
-      const username = s.username || body.username || (known && known.username) || null;
-      const r = {
-        ts: Date.now(),
-        emoji: String(body.body).slice(0, 32),
-        username,
-        displayName: s.display_name || body.displayName || (known && known.displayName) || null,
-        userId: String(s.twitter_id || s.user_id || body.remoteID || body.twitter_id || body.user_id || "") || null,
-      };
-      if (!r.username && unresolvedSamples.length < 5) unresolvedSamples.push(raw.slice(0, 2000));
-      return { kind: "reaction", r };
-    }
-    if (typeof body.occupancy === "number") {
-      return { kind: "occupancy", o: { ts: Date.now(), listeners: body.occupancy, total: body.total_participants || null } };
+  function domWho(el) {
+    let n = el;
+    for (let i = 0; n && n !== document.documentElement && i <= 12; i++, n = n.parentElement) {
+      const hs = handlesIn(n);
+      if (hs.length === 1) return hs[0];
+      if (hs.length > 1) return null; // several people under one ancestor: can't tell who without geometry
     }
     return null;
   }
-
-  // Fallback: dig through nested JSON (strings inside strings) for a reaction-shaped object.
-  const EMOJI_ISH = /[^\x00-\x7F]/;
-  // Pull a person out of the many shapes X uses: {username,...}, {screen_name,...}, {user_results:{result:{core:{screen_name}}}}
-  function personOf(x) {
-    if (!x || typeof x !== "object") return null;
-    const r = (x.user_results && x.user_results.result) || (x.user && x.user.user_results && x.user.user_results.result) || null;
-    const username = x.username || x.screen_name || x.handle || x.twitter_screen_name || (r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name))) || null;
-    const displayName = x.display_name || x.displayName || x.name || (r && ((r.core && r.core.name) || (r.legacy && r.legacy.name))) || null;
-    const id = x.twitter_id || x.rest_id || x.user_id || x.userId || x.id_str || (r && r.rest_id) || null;
-    return (username || id) ? { username, displayName, id: id != null ? String(id) : null } : null;
-  }
-  function parseDeep(raw) {
-    let found = null, emoji = null, sender = null, budget = 500;
-    (function walk(o, depth, from) {
-      if (found || depth > 8 || --budget < 0) return;
-      if (typeof o === "string") { if (o.length > 1 && (o[0] === "{" || o[0] === "[")) walk(safe(o), depth + 1, from); return; }
-      if (!o || typeof o !== "object") return;
-      const here = personOf(o.sender) || personOf(o.user) || personOf(o.author) || personOf(o.from) || (o.user_results ? personOf(o) : null);
-      const snd = here || from;
-      // classic chat frame: { type: 2, body: "🔥" }
-      if (o.type === 2 && typeof o.body === "string" && o.body.length <= 16 && EMOJI_ISH.test(o.body)) { found = o; emoji = o.body; sender = snd || personOf(o); return; }
-      // X's newer live chat (same shape it uses to send): { chat_type: 2, message: "🔥" }
-      const ct = o.chat_type != null ? o.chat_type : o.chatType;
-      const msgText = typeof o.message === "string" ? o.message : typeof o.text === "string" ? o.text : typeof o.body === "string" ? o.body : null;
-      if ((ct === 2 || ct === "2" || ct === "Reaction" || ct === "REACTION") && msgText && msgText.length <= 16 && EMOJI_ISH.test(msgText)) { found = o; emoji = msgText; sender = snd || personOf(o); return; }
-      for (const k in o) walk(o[k], depth + 1, snd);
-    })(raw, 0, null);
-    if (!found) return occupancyDeep(raw);
-    const s = sender || {};
-    const known = lookup(s.id, found.remoteID, found.twitter_id, found.user_id);
-    return { kind: "reaction", r: {
-      ts: Date.now(),
-      emoji: String(emoji).slice(0, 32),
-      username: s.username || found.username || (known && known.username) || null,
-      displayName: s.displayName || found.displayName || (known && known.displayName) || null,
-      userId: String(s.id || found.remoteID || found.twitter_id || found.user_id || "") || null,
-    } };
-  }
-
-  function occupancyDeep(raw) {
-    let o = null, budget = 300;
-    (function walk(x, depth) {
-      if (o || depth > 7 || --budget < 0) return;
-      if (typeof x === "string") { if (x.length > 1 && (x[0] === "{" || x[0] === "[")) walk(safe(x), depth + 1); return; }
-      if (!x || typeof x !== "object") return;
-      if (typeof x.occupancy === "number") { o = x; return; }
-      for (const k in x) walk(x[k], depth + 1);
-    })(raw, 0);
-    return o ? { kind: "occupancy", o: { ts: Date.now(), listeners: o.occupancy, total: o.total_participants || null } } : null;
-  }
-  function outgoingDeep(d) {
-    let e = null, budget = 200;
-    (function walk(x, depth) {
-      if (e || depth > 6 || --budget < 0) return;
-      if (typeof x === "string") { if (x.length > 1 && (x[0] === "{" || x[0] === "[")) walk(safe(x), depth + 1); return; }
-      if (!x || typeof x !== "object") return;
-      if (x.type === 2 && typeof x.body === "string" && x.body.length <= 16 && EMOJI_ISH.test(x.body)) { e = x.body; return; }
-      for (const k in x) walk(x[k], depth + 1);
-    })(d, 0);
-    return e;
-  }
-
-  function roomFrom(data) {
-    const m = safe(data); const p = m && safe(m.payload); const b = p && safe(p.body);
-    return (b && b.room) || null;
-  }
-
-  function spaceTitle() {
-    const t = document.title || "";
-    const m = t.match(/^(?:\(\d+\)\s*)?(.+?)\s*(?:\/\s*X|on X)?$/);
-    const guess = m ? m[1].trim() : "";
-    return guess && !/^(X|Home|Twitter)$/i.test(guess) ? guess.slice(0, 200) : null;
-  }
-
-  // ---------- websocket hook ----------
-  // X has moved the chat around before, so match the socket loosely and read text or binary frames.
-  const CHAT_WS = /chatapi|chatnow|chatman|pscp\.tv|periscope/i;
-  const diag = { sockets: [], hooked: 0, frames: 0, parsed: 0, recent: [], sse: [], workers: [], rtc: 0, channels: [], wmsgs: 0, wsamples: [], wout: [], chat: null, frames_: 0, streams: [], streamSamples: [], sentSamples: [], subframes: [], own: { status: "idle", opens: 0, frames: 0 }, binSamples: [], dcMsgs: 0, topics: {}, subs: [], id3: { chunks: 0, frames: 0, samples: [] }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, baseline: 0, rounds: 0, lastError: null, samples: [] } };
-  function note(dir, text) {
-    diag.recent.push(dir + " " + String(text).slice(0, 700));
-    if (diag.recent.length > 60) diag.recent.shift();
-  }
-  const dec = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
-  function toText(d) { // string, Promise<string> (Blob) or null
-    if (typeof d === "string") return d;
-    try {
-      // tag checks instead of instanceof: data from a hidden frame or worker comes from another realm
-      const tag = Object.prototype.toString.call(d);
-      if (dec && tag === "[object ArrayBuffer]") return dec.decode(new Uint8Array(d));
-      if (dec && ArrayBuffer.isView(d)) return dec.decode(d);
-      if (tag === "[object Blob]" && typeof d.text === "function") return d.text();
-    } catch { /* unreadable frame */ }
-    return null;
-  }
-  const spaceFromUrl = () => { const m = location.pathname.match(/\/i\/spaces\/([A-Za-z0-9]+)/); return m ? m[1] : null; };
-
-  function looksNative(fn, name) {
-    try {
-      Object.defineProperty(fn, "name", { value: name });
-      fn.toString = function () { return `function ${name}() { [native code] }`; };
-    } catch { /* ignore */ }
-  }
-  function installWs(win, where) {
-    const Native = win.WebSocket;
-    if (!Native || Native.__ti) return;
-    function Patched(url, protocols) {
-      const ws = protocols !== undefined ? new Native(url, protocols) : new Native(url);
-      try {
-        const clean = String(url).split("?")[0];
-        if (diag.sockets.length < 30) diag.sockets.push(where + " " + clean);
-        if (!IS_TOP) toTop({ note: "socket " + clean });
-        if (CHAT_WS.test(clean)) hook(ws);
-      } catch { /* never break the page */ }
-      return ws;
-    }
-    Patched.prototype = Native.prototype;
-    ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach((k) => (Patched[k] = Native[k]));
-    looksNative(Patched, "WebSocket");
-    try { Object.defineProperty(Patched, "__ti", { value: true }); } catch { /* ignore */ }
-    win.WebSocket = Patched;
-  }
-  installWs(window, "page");
-
-  // X can open the chat from a hidden frame to get an untouched WebSocket. Follow it into same-origin frames.
-  function patchFrame(w) {
-    try {
-      if (!w || w === window || w.__tiFrame) return;
-      void w.document; // throws for cross-origin frames: leave those alone
-      Object.defineProperty(w, "__tiFrame", { value: true });
-      diag.frames_++;
-      installWs(w, "frame");
-      wrapFetch(w, "frame");
-      wrapXhr(w, "frame");
-    } catch { /* cross-origin or gone */ }
-  }
-  try {
-    const cw = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
-    if (cw && cw.get) {
-      Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
-        configurable: true, enumerable: cw.enumerable,
-        get() { const w = cw.get.call(this); patchFrame(w); return w; },
-      });
-    }
-    const cd = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentDocument");
-    if (cd && cd.get) {
-      Object.defineProperty(HTMLIFrameElement.prototype, "contentDocument", {
-        configurable: true, enumerable: cd.enumerable,
-        get() { const d = cd.get.call(this); try { patchFrame(d && d.defaultView); } catch { /* ignore */ } return d; },
-      });
-    }
-    new MutationObserver((muts) => {
-      for (const m of muts) for (const n of m.addedNodes) {
-        if (n && n.tagName === "IFRAME") patchFrame(cw.get.call(n));
-        else if (n && n.querySelectorAll) for (const f of n.querySelectorAll("iframe")) patchFrame(cw.get.call(f));
-      }
-    }).observe(document, { childList: true, subtree: true });
-  } catch { /* ignore */ }
-
-  // ---------- other transports X could use for the chat ----------
-  try {
-    const NWT = window.WebTransport;
-    if (NWT) {
-      const T = function (url, opts) {
-        try { const u = "webtransport " + String(url).split("?")[0]; diag.sockets.push(u); if (!IS_TOP) toTop({ note: u }); } catch { /* ignore */ }
-        return opts !== undefined ? new NWT(url, opts) : new NWT(url);
-      };
-      T.prototype = NWT.prototype; Object.setPrototypeOf(T, NWT); looksNative(T, "WebTransport");
-      window.WebTransport = T;
-    }
-  } catch { /* ignore */ }
-  try {
-    const NES = window.EventSource;
-    if (NES) {
-      const E = function (url, cfg) {
-        const es = new NES(url, cfg);
-        try {
-          const clean = String(url).split("?")[0];
-          if (diag.sse.length < 20) diag.sse.push(clean);
-          es.addEventListener("message", (e) => onFrame(String(e.data), "sse"));
-        } catch { /* ignore */ }
-        return es;
-      };
-      E.prototype = NES.prototype; ["CONNECTING", "OPEN", "CLOSED"].forEach((k) => (E[k] = NES[k]));
-      window.EventSource = E;
-    }
-  } catch { /* ignore */ }
-
-  // ---------- binary / embedded data (X's side channels and the audio stream) ----------
-  function bytesOf(d) { // Uint8Array, Promise<Uint8Array> (Blob) or null
-    try {
-      const tag = Object.prototype.toString.call(d);
-      if (tag === "[object ArrayBuffer]") return new Uint8Array(d);
-      if (ArrayBuffer.isView(d)) return new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
-      if (tag === "[object Blob]" && typeof d.arrayBuffer === "function") return d.arrayBuffer().then((b) => new Uint8Array(b));
-      if (typeof d === "string") return new TextEncoder().encode(d);
-    } catch { /* ignore */ }
-    return null;
-  }
-  function previewBytes(u8) {
-    let printable = 0; const n = Math.min(u8.length, 400);
-    for (let i = 0; i < n; i++) { const c = u8[i]; if ((c >= 32 && c < 127) || c === 10 || c === 13 || c >= 0xc2) printable++; }
-    if (n && printable / n > 0.85) return "text " + new TextDecoder().decode(u8.subarray(0, 300));
-    let hex = ""; for (let i = 0; i < Math.min(u8.length, 48); i++) hex += u8[i].toString(16).padStart(2, "0");
-    const strs = (new TextDecoder("latin1").decode(u8.subarray(0, 2000)).match(/[\x20-\x7e]{6,}/g) || []).slice(0, 6).join(" | ");
-    return "hex " + hex + (strs ? " strings: " + strs.slice(0, 250) : "");
-  }
-  // pull {...} JSON objects out of any text (e.g. JSON wrapped inside a binary message)
-  function extractJsons(text, max) {
-    const out = []; let i = 0; max = max || 20;
-    while (out.length < max && (i = text.indexOf("{", i)) >= 0) {
-      let depth = 0, inStr = false, esc = false, j = i;
-      for (; j < text.length && j - i < 50000; j++) {
-        const c = text[j];
-        if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
-        if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}") { if (--depth === 0) break; }
-      }
-      if (depth === 0 && j < text.length) { const o = safe(text.slice(i, j + 1)); if (o && typeof o === "object") { out.push(o); i = j + 1; continue; } }
-      i++;
-    }
-    return out;
-  }
-  const binSeen = { n: 0 };
-  function binaryFrame(u8, src, label) {
-    try {
-      binSeen.n++;
-      const text = new TextDecoder().decode(u8);
-      const trimmed = text.trim();
-      const jsons = (trimmed[0] === "{" || trimmed[0] === "[") && safe(trimmed) ? [safe(trimmed)] : extractJsons(text);
-      if (diag.binSamples.length < 25 && !/Hydra(Participants|AudioLevel)|JSONMetadata/.test(label + " " + text.slice(0, 40))) {
-        const smp = src + " " + (label || "") + " " + u8.length + "B json:" + jsons.length + " " + previewBytes(u8).slice(0, 400);
-        diag.binSamples.push(smp);
-        if (!IS_TOP) toTop({ note: "sample " + smp.slice(0, 190) });
-      }
-      for (const o of jsons) {
-        if (o && o.UserName && o.UserId) { remember(o.UserId, o.UserName); continue; }
-        let ev = null; try { ev = parse(JSON.stringify(o)); } catch { ev = null; }
-        if (ev) handle(ev, src);
-      }
-    } catch { /* ignore */ }
-  }
-  // HLS audio chunks can carry ID3 tags with timed data (captions, events). Read their text.
-  function id3Texts(u8) {
+  function domCandidates(root) {
     const out = [];
-    try {
-      let off = 0;
-      while (off + 10 <= u8.length && u8[off] === 0x49 && u8[off + 1] === 0x44 && u8[off + 2] === 0x33) { // "ID3"
-        const ver = u8[off + 3];
-        const size = (u8[off + 6] << 21) | (u8[off + 7] << 14) | (u8[off + 8] << 7) | u8[off + 9];
-        let p = off + 10; const end = Math.min(u8.length, off + 10 + size);
-        while (p + 10 <= end) {
-          const id = String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]);
-          if (!/^[A-Z0-9]{4}$/.test(id)) break;
-          const fsz = ver >= 4 ? ((u8[p + 4] << 21) | (u8[p + 5] << 14) | (u8[p + 6] << 7) | u8[p + 7]) : ((u8[p + 4] << 24) | (u8[p + 5] << 16) | (u8[p + 6] << 8) | u8[p + 7]);
-          const body = u8.subarray(p + 10, Math.min(end, p + 10 + fsz));
-          out.push({ id, body });
-          p += 10 + fsz;
-        }
-        off = end;
-      }
-    } catch { /* ignore */ }
+    if (root.nodeType === 3) root = root.parentElement;
+    if (!root || root.nodeType !== 1 || (root.closest && root.closest("[data-tappedin]"))) return out;
+    const add = (el, emoji) => { if (emoji && !out.some((c) => c.el === el)) out.push({ el, emoji }); };
+    const isAvatarPhoto = (img) => /profile_images/.test(img.getAttribute("src") || "");
+    const fromImg = (img) => normalizeEmoji(img.getAttribute("alt")) || normalizeEmoji(img.getAttribute("src")) || normalizeEmoji(img.getAttribute("data-src"));
+    if (root.tagName === "IMG" && !isAvatarPhoto(root)) add(root, fromImg(root));
+    root.querySelectorAll("img[alt], img[src]").forEach((img) => { if (!isAvatarPhoto(img)) add(img, fromImg(img)); });
+    const w = document.createTreeWalker(root, 4, null);
+    let n, k = 0;
+    while ((n = w.nextNode()) && k++ < 60) if (n.parentElement) add(n.parentElement, wholeEmoji(n.nodeValue));
     return out;
   }
-  function audioChunk(u8, label) {
-    const frames = id3Texts(u8);
-    diag.id3.chunks++;
-    for (const f of frames) {
-      diag.id3.frames++;
-      const text = new TextDecoder().decode(f.body).replace(/\u0000/g, " ");
-      if (diag.id3.samples.length < 12 && !diag.id3.samples.some((x) => x.startsWith(f.id + " " + text.slice(0, 30)))) diag.id3.samples.push(f.id + " " + text.slice(0, 300));
-      if (/[{]/.test(text)) binaryFrame(f.body, "id3", f.id);
+  function inlineInName(el) {
+    const p = el.parentElement;
+    if (!p) return false;
+    for (let n = p.firstChild; n; n = n.nextSibling) if (n !== el && n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.nodeValue)) return true;
+    return false;
+  }
+  function domProcess(root) {
+    const cands = domCandidates(root);
+    if (!cands.length) return;
+    if (cands.length > 3) { dlog("DOM: skipped bulk render of", cands.length, "emoji"); return; }
+    for (const c of cands) {
+      const el = c.el;
+      let why = null;
+      if (el.closest && el.closest(DOM_EXCLUDE)) why = "excluded container";
+      else if (inlineInName(el)) why = "inline in a name";
+      else if (!inSpaceContext()) why = "not in a Space";
+      if (why) { dlog("DOM reject:", why, c.emoji); continue; }
+      const now = Date.now();
+      const e = normalizeEmoji(c.emoji) || c.emoji;
+      const prev = domSeen.get(el);
+      if (prev && prev.e === e && now - prev.t < 1500) continue;
+      domSeen.set(el, { e, t: now });
+      const who = domWho(el);
+      const k = (who || "?").toLowerCase() + "|" + e;
+      if (domRecent[k] && now - domRecent[k] < 500) continue;
+      domRecent[k] = now;
+      const info = { emoji: e, who, t: new Date().toISOString(), html: (el.outerHTML || "").slice(0, 200) };
+      ring(diag.dom, info, 20);
+      if (socketHealthy()) { dlog("DOM saw", e, who, "- socket is delivering, not counting twice"); continue; }
+      dlog("DOM candidate", e, who, "- waiting for a socket event to match");
+      setTimeout(() => domResolve({ ts: now, emoji: e, username: who, displayName: null, userId: null }), DOM_WAIT_MS);
     }
   }
-
-  function watchChannel(ch) {
-    try {
-      if (diag.channels.length < 20) diag.channels.push(ch.label || "(no label)");
-      if (!IS_TOP) toTop({ note: "datachannel " + (ch.label || "(no label)") });
-      ch.addEventListener("message", (e) => {
-        diag.dcMsgs++;
-        const b = bytesOf(e.data);
-        if (b && typeof b.then === "function") b.then((u8) => binaryFrame(u8, "dc", ch.label), () => {});
-        else if (b) binaryFrame(b, "dc", ch.label);
-      });
-    } catch { /* ignore */ }
-  }
-  try {
-    const NRTC = window.RTCPeerConnection;
-    if (NRTC) {
-      const R = function (...args) {
-        const pc = new NRTC(...args);
-        try {
-          diag.rtc++;
-          pc.addEventListener("datachannel", (e) => watchChannel(e.channel));
-          const oc = pc.createDataChannel;
-          pc.createDataChannel = function () { const ch = oc.apply(this, arguments); watchChannel(ch); return ch; };
-        } catch { /* ignore */ }
-        return pc;
-      };
-      R.prototype = NRTC.prototype;
-      Object.setPrototypeOf(R, NRTC);
-      window.RTCPeerConnection = R;
-    }
-  } catch { /* ignore */ }
-
-  // X now runs the Space chat inside background workers. We can't reach inside them, but the reactions have to
-  // come back to the page to be shown, so we listen to what workers send the page. Passive: nothing is changed.
-  function sample(list, dir, d, cap) {
-    if (list.length >= cap) return;
-    let t;
-    try {
-      t = typeof d === "string" ? d : JSON.stringify(d, (k, v) =>
-        (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) ? `[bin ${v.byteLength}]` :
-        (typeof v === "string" && v.length > 300) ? v.slice(0, 300) + "…" :
-        (Array.isArray(v) && v.length > 20) ? v.slice(0, 20).concat(["…" + v.length]) : v);
-    } catch { t = Object.prototype.toString.call(d); }
-    t = dir + " " + String(t).slice(0, 700);
-    const sig = t.slice(0, 90);
-    if (!list.some((x) => x.slice(0, 90) === sig)) list.push(t);
-  }
-  function fromWorker(d, label) {
-    diag.wmsgs++;
-    try {
-      if (Object.prototype.toString.call(d) === "[object ArrayBuffer]" || ArrayBuffer.isView(d)) {
-        if ((d.byteLength || 0) > 65536) return; // audio and other bulk data
-        const t = toText(d); if (typeof t === "string") onFrame(t, label);
-        return;
-      }
-      if (typeof d === "string") { onFrame(d, label); return; }
-      if (!d || typeof d !== "object") return;
-      sample(diag.wsamples, "in:" + label, d, 40);
-      handle(parseDeep(d), label);
-    } catch { /* never break the page */ }
-  }
-  function toWorker(d, label) {
-    try {
-      sample(diag.wout, "out:" + label, d, 15);
-      const t = typeof d === "string" ? d : null;
-      const emoji = state.room && (t ? outgoingReaction(t) : outgoingDeep(d));
-      if (emoji) {
-        const me = self();
-        selfSent.push({ emoji, ts: Date.now() }); if (selfSent.length > 50) selfSent.shift();
-        addReaction({ ts: Date.now(), emoji, username: me.username, displayName: me.displayName, userId: me.id });
-        render();
-      }
-    } catch { /* ignore */ }
-  }
-  for (const k of ["Worker", "SharedWorker"]) {
-    try {
-      const N = window[k];
-      if (!N) continue;
-      const Wk = function (url, opts) {
-        const w = opts !== undefined ? new N(url, opts) : new N(url);
-        try {
-          const n = diag.workers.length;
-          const label = (k === "Worker" ? "w" : "sw") + n;
-          if (n < 20) diag.workers.push(label + " " + String(url).split("?")[0].slice(0, 200));
-          const target = k === "SharedWorker" ? w.port : w;
-          target.addEventListener("message", (e) => fromWorker(e.data, label)); // fires once X starts the port
-          const op = target.postMessage;
-          target.postMessage = function (msg) { toWorker(msg, label); return op.apply(this, arguments); };
-        } catch { /* ignore */ }
-        return w;
-      };
-      Wk.prototype = N.prototype;
-      Object.setPrototypeOf(Wk, N);
-      window[k] = Wk;
-    } catch { /* ignore */ }
-  }
-
-  function joinRoom(r) {
-    if (!r || r === state.room) return;
-    state.room = r; state.count = 0; state.feed = []; state.board = new Map(); state.emojiTotals = new Map(); state.listeners = null;
-    post("join", { room: r, title: spaceTitle() });
-    const known = metas.get(r);
-    if (known) { post("meta", { room: r, meta: known }); state.title = known.title; state.host = known.host_handle; }
-    // hand over everything we learned before the chat connected
-    const names = [...ids].map(([userId, v]) => ({ userId, username: v.username, displayName: v.displayName }));
-    if (names.length) post("names", { room: r, names: names.slice(-2000) });
-    render();
-    // anything that arrived a moment before we knew which Space this is
-    const held = pendingEvents.splice(0); for (const [ev, src] of held) handle(ev, src);
-  }
-  const pendingEvents = [];
-
-  function hook(ws) {
-    diag.hooked++;
-    if (IS_TOP && ownChat.ws) ownChat.stop("X opened the chat itself");
-    const origSend = ws.send;
-    ws.send = function (data) {
-      try {
-        const t = toText(data);
-        if (typeof t === "string") {
-          note("out", t);
-          joinRoom(roomFrom(t));
-          const emoji = state.room && outgoingReaction(t);
-          if (emoji) {
-            const me = self();
-            selfSent.push({ emoji, ts: Date.now() }); if (selfSent.length > 50) selfSent.shift();
-            addReaction({ ts: Date.now(), emoji, username: me.username, displayName: me.displayName, userId: me.id });
-            render();
-          }
-        }
-      } catch { /* never break sending */ }
-      return origSend.apply(this, arguments);
-    };
-    ws.addEventListener("open", () => { state.connected = true; ui(); render(); });
-    ws.addEventListener("close", () => {
-      state.connected = false;
-      if (state.room) post("leave", { room: state.room });
-      render();
-    });
-    ws.addEventListener("message", (e) => {
-      const t = toText(e.data);
-      if (t == null) return;
-      if (typeof t === "string") onFrame(t); else t.then(onFrame, () => {});
-    });
-  }
-
-  function onFrame(t, src) {
-    diag.frames++;
-    note("in" + (src ? ":" + src : ""), t);
-    let ev = null;
-    try { ev = parse(t); } catch { ev = null; }
-    handle(ev, src);
-  }
-
-  function handle(ev, src) {
-    if (!ev) return;
-    if (!IS_TOP) { toTop({ ev, src: "subframe" }); return; }
-    diag.parsed++;
-    if (src && !state.connected) { state.connected = true; ui(); }
-    if (!state.room) joinRoom(spaceFromUrl() || joinedHint || lastMetaKey); // X didn't announce the room: use the Space we're on
-    if (!state.room) { if (pendingEvents.length < 500) pendingEvents.push([ev, src]); return; } // hold until we know the Space
-    if (ev.kind === "reaction") {
-      // if X ever echoes our own reaction back, don't count it twice
-      const me = self();
-      if (me.id && (ev.r.userId === me.id || (me.username && ev.r.username && ev.r.username.toLowerCase() === me.username.toLowerCase()))) {
-        const i = selfSent.findIndex((x) => x.emoji === ev.r.emoji && Date.now() - x.ts < 8000);
-        if (i >= 0) { selfSent.splice(i, 1); return; }
-      }
-      addReaction(ev.r);
-    } else {
-      post("occupancy", { room: state.room, ...ev.o });
-      state.listeners = ev.o.listeners;
-    }
+  function domResolve(r) {
+    if (socketHealthy()) return;
+    const dup = recentSocket.some((x) => x.r.emoji === r.emoji && Math.abs(x.t - r.ts) < 4000 && sameWho(x.r, r));
+    if (dup) { dlog("DOM event matched a socket event, dropped", r.emoji); return; }
+    dlog("DOM fallback COUNT", r.emoji, r.username || "(unknown)");
+    addReaction(r, "dom");
     render();
   }
-
-  function addReaction(r) {
-    {
-      {
-        post("reaction", { room: state.room, ...r });
-        const ev = { r };
-        state.count++;
-        state.feed.unshift(ev.r); if (state.feed.length > 150) state.feed.pop();
-        const key = ev.r.username ? ev.r.username.toLowerCase() : ev.r.userId ? "id:" + ev.r.userId : "unknown";
-        const b = state.board.get(key) || { ...ev.r, total: 0, emojis: {} }; b.total++; b.emojis[ev.r.emoji] = (b.emojis[ev.r.emoji] || 0) + 1; state.board.set(key, b);
-        state.emojiTotals.set(ev.r.emoji, (state.emojiTotals.get(ev.r.emoji) || 0) + 1);
+  function startDomObserver() {
+    if (!document.body) { document.addEventListener("DOMContentLoaded", startDomObserver, { once: true }); return; }
+    new MutationObserver((records) => {
+      if (!inSpaceContext()) return;
+      const roots = new Set();
+      for (const rec of records) {
+        if (rec.type === "childList") rec.addedNodes.forEach((n) => { if (n.nodeType === 1 || n.nodeType === 3) roots.add(n); });
+        else if (rec.type === "characterData") { if (rec.target.parentElement) roots.add(rec.target.parentElement); }
+        else if (rec.type === "attributes") roots.add(rec.target);
       }
-    }
+      roots.forEach((r) => { try { domProcess(r); } catch (e) { dlog("DOM error", e); } });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["alt"] });
   }
 
   // ---------- the host's own reactions ----------
   // X doesn't echo your own reactions back over the socket, so catch them on the way out.
   const selfSent = [];
-  let viewerMe = null;
-  const VIEWER_URL = /\/graphql\/[^/]+\/(Viewer|ViewerUser|useViewer)\b|viewer_context\.json|account\/settings\.json|useSubscriptionsPaymentFailureQuery|useFetchProductSubscriptionsQuery/i;
-  function onViewer(j) {
-    try {
-      const d = j && (j.data || j);
-      const v = d && (d.viewer || d.viewer_v2 || d.viewer_context);
-      const r = v && v.user_results && v.user_results.result;
-      let id = r && r.rest_id ? String(r.rest_id) : null;
-      if (!id && r && typeof r.id === "string") { try { const m = atob(r.id).match(/^User:(\d+)$/); if (m) id = m[1]; } catch { /* ignore */ } }
-      const handle = r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name)) || (j && j.screen_name) || null;
-      const name = r && ((r.core && r.core.name) || (r.legacy && r.legacy.name)) || null;
-      if (handle && id) remember(id, handle, name);
-      const keep = viewerMe && !viewerMe.id ? viewerMe : null; // a handle we learned before we knew the id
-      if (id && (!viewerMe || viewerMe.id !== id || (handle && !viewerMe.username))) viewerMe = { id, username: handle || (keep && keep.username) || (ids.get(id) || {}).username || null, displayName: name || (keep && keep.displayName) || (ids.get(id) || {}).displayName || null };
-      else if (!id && handle && (!viewerMe || !viewerMe.username)) viewerMe = Object.assign(viewerMe || { id: null }, { username: handle });
-    } catch { /* ignore */ }
-  }
   function self() {
-    if (viewerMe && (viewerMe.id || viewerMe.username)) {
-      const k = viewerMe.id && ids.get(viewerMe.id);
-      return { id: viewerMe.id, username: viewerMe.username || (k && k.username) || null, displayName: viewerMe.displayName || (k && k.displayName) || null };
-    }
     let cookie = "";
     try { cookie = document.cookie || ""; } catch { /* no cookie access: treat as unknown */ }
     const m = cookie.match(/(?:^|;\s*)twid=("?)u(?:%3D|=)(\d+)\1/);
@@ -969,47 +114,392 @@
       const p = safe(cand);
       if (!p) continue;
       const b = safe(p.body);
-      if (b && b.type === 2 && b.body) return String(b.body).slice(0, 32);
-      if (p.type === 2 && p.body && typeof p.body === "string" && p.body.length <= 32 && !safe(p.body)) return p.body;
+      if (b && b.type === 2 && b.body) return normalizeEmoji(b.body) || String(b.body).slice(0, 32);
+      if (p.type === 2 && p.body && typeof p.body === "string" && p.body.length <= 80 && !safe(p.body)) return normalizeEmoji(p.body) || p.body;
     }
     return null;
   }
 
-  if (IS_TOP) window.addEventListener("message", (e) => {
+
+  const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"];
+
+  /** Fold skin-tone modifiers for giveaway scoring only. 👏🏽 and 👏 both become 👏. Board keys stay distinct. */
+  function baseEmoji(input) {
+    const canon = normalizeEmoji(input) || String(input || "");
+    if (!canon) return "";
+    const stripped = String.fromCodePoint(...cpsOf(canon).filter((cp) => !SKIN.has(cp)));
+    return normalizeEmoji(stripped) || stripped;
+  }
+  function countToward(emojis, base) {
+    const b = baseEmoji(base);
+    let n = 0;
+    for (const [k, c] of Object.entries(emojis || {})) if (baseEmoji(k) === b) n += Number(c) || 0;
+    return n;
+  }
+  function giveawayChoices() {
+    const official = new Set(SPACE_REACTIONS);
+    const extra = [];
+    const seen = new Set();
+    for (const [e] of state.emojiTotals) {
+      const b = baseEmoji(e);
+      if (b && !official.has(b) && !seen.has(b)) { seen.add(b); extra.push(b); }
+    }
+    return SPACE_REACTIONS.concat(extra.sort());
+  }
+  function parseGiveHandles(text) {
+    const out = []; const seen = new Set();
+    for (const raw of String(text || "").split(/[,;\s]+/)) {
+      const h = raw.replace(/^@/, "").trim().toLowerCase();
+      if (!/^[a-z0-9_]{1,15}$/.test(h) || seen.has(h)) continue;
+      seen.add(h); out.push(h);
+    }
+    return out;
+  }
+  function giveExcluded() {
+    const set = new Set();
+    if (give.excludeMe) {
+      const me = self();
+      if (me.username) set.add(me.username.toLowerCase());
+    }
+    if (give.excludeCohosts) {
+      const meta = state.room ? metas.get(state.room) : null;
+      for (const c of (meta && meta.cohosts) || []) {
+        const h = (c && c.handle) || (typeof c === "string" ? c : "");
+        if (h) set.add(String(h).replace(/^@/, "").toLowerCase());
+      }
+    }
+    for (const h of parseGiveHandles(give.extra)) set.add(h);
+    return set;
+  }
+  function namedPeople() {
+    const out = []; const seen = new Set();
+    const add = (handle, label, emojis) => {
+      const h = (handle || "").replace(/^@/, "").toLowerCase();
+      if (!h || seen.has(h)) return;
+      seen.add(h);
+      out.push({ handle: h, label: label || handle, emojis: emojis || {} });
+    };
+    for (const u of state.board.values()) if (u.username) add(u.username, u.displayName || u.username, u.emojis);
+    if (state.host) add(state.host, state.host, {});
+    const meta = state.room ? metas.get(state.room) : null;
+    if (meta) {
+      for (const c of meta.cohosts || []) add(c && c.handle, c && (c.name || c.handle), {});
+      for (const s of meta.speakers || []) add(s && s.handle, s && (s.name || s.handle), {});
+    }
+    return out;
+  }
+  function givePool() {
+    const excluded = giveExcluded();
+    const people = namedPeople().filter((p) => !excluded.has(p.handle));
+    if (give.mode === "all") return { pool: people, max: 0 };
+    const scored = people.map((p) => Object.assign({}, p, { score: countToward(p.emojis, give.emoji) })).filter((p) => p.score > 0);
+    const max = scored.reduce((m, p) => Math.max(m, p.score), 0);
+    return { pool: scored.filter((p) => p.score === max && max > 0), max };
+  }
+  async function drawFair(handles) {
+    const entrants = [...new Set(handles.map((h) => h.replace(/^@/, "").toLowerCase()).filter(Boolean))].sort();
+    if (!entrants.length) throw new Error("no eligible");
+    const buf = new Uint8Array(16);
+    crypto.getRandomValues(buf);
+    const seed = [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed + ":" + entrants.join(",")));
+    const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const index = parseInt(hex.slice(0, 12), 16) % entrants.length;
+    return { winner: entrants[index], seed, index, entrants };
+  }
+  async function startGiveaway() {
+    if (!can("giveaway")) { pick("give"); return; }
+    if (give.busy) return;
+    give.error = ""; give.copied = false;
+    const { pool, max } = givePool();
+    if (!pool.length) {
+      give.error = give.mode === "all" ? "Nobody eligible — loosen the exclusions, or wait for reactions." : "Nobody eligible has sent that emoji yet.";
+      give.winner = null; render(); return;
+    }
+    give.busy = true; give.rolling = true; give.winner = null; render();
     try {
-      if (!e.data || !e.data[SUB] || e.source === window || !ALLOWED_SUB_ORIGIN.test(e.origin)) return;
-      if (e.data.note) { if (diag.subframes.length < 60) diag.subframes.push(e.origin + " " + String(e.data.note).slice(0, 200)); return; }
-      if (e.data.ev && (e.data.ev.kind === "reaction" || e.data.ev.kind === "occupancy")) handle(e.data.ev, "subframe");
-    } catch { /* ignore */ }
-  });
-  if (!IS_TOP) toTop({ note: "loaded " + location.origin + location.pathname });
+      const fair = await drawFair(pool.map((p) => p.handle));
+      const frames = Math.min(18, Math.max(8, pool.length * 2));
+      for (let i = 0; i < frames; i++) {
+        const shown = pool[Math.floor(Math.random() * pool.length)];
+        give.rollHandle = "@" + (shown.label || shown.handle);
+        render();
+        await new Promise((r) => setTimeout(r, 70));
+      }
+      const winner = pool.find((p) => p.handle === fair.winner) || { handle: fair.winner };
+      give.winner = {
+        handle: winner.handle, label: winner.label, mode: give.mode,
+        emoji: give.mode === "top" ? give.emoji : null,
+        score: winner.score != null ? winner.score : (give.mode === "top" ? max : null),
+        tied: give.mode === "top" && pool.length > 1 ? pool.length : 0,
+        pool: pool.length, seed: fair.seed,
+      };
+      give.history.unshift(give.winner);
+      if (give.history.length > 20) give.history.pop();
+    } catch (err) { give.error = (err && err.message) || "Draw failed"; }
+    give.rolling = false; give.rollHandle = null; give.busy = false; render();
+  }
+  function copyWinner(handle) {
+    const text = "@" + String(handle).replace(/^@/, "");
+    const done = () => { give.copied = handle; render(); setTimeout(() => { if (give.copied === handle) { give.copied = false; render(); } }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    else fallbackCopy(text, done);
+  }
+  function fallbackCopy(text, done) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch { /* ignore */ }
+    ta.remove(); done();
+  }
+
+  // ---------- Post to Jumbotron ----------
+  // Builds a short results post, copies it and opens X's compose window with it filled in. It never posts for you:
+  // you press Post on X, then pin it to the Space's Jumbotron. No X internal APIs involved.
+  const SITE = "https://tappedin.fun";
+  const POST_MAX = 279; // raw length (URL at full length, emoji as 2) is always >= what X counts
+  // The ten official reactions only (skin tones folded in), most used first.
+  const officialTotals = () => {
+    const sums = new Map();
+    for (const [e, n] of state.emojiTotals) { const b = baseEmoji(e); if (SPACE_REACTIONS.includes(b)) sums.set(b, (sums.get(b) || 0) + n); }
+    return [...sums].sort((a, b) => b[1] - a[1]);
+  };
+  const postData = () => {
+    const emojis = officialTotals().slice(0, 3);
+    const reactors = [...state.board.values()].filter((u) => u.username && HANDLE.test(u.username)).sort((a, b) => b.total - a.total).slice(0, 5);
+    const w = (give.winner && give.winner.handle) || (give.history[0] && give.history[0].handle) || null;
+    const winner = w && HANDLE.test(String(w).replace(/^@/, "")) ? String(w).replace(/^@/, "") : null;
+    return { title: (state.title || "").replace(/\s+/g, " ").trim(), total: state.count || 0, emojis, reactors, winner };
+  };
+  // The panel can't know whether this Space is shared on the dashboard, so it only ever links the site, never a Space page.
+  function buildPost(d) {
+    d = d || postData();
+    const names = d.reactors.slice(0, 3).map((u) => u.username);
+    const make = (title, nNames) => {
+      const lines = [(title || "Space recap") + ": " + d.total.toLocaleString("en-US") + " reaction" + (d.total === 1 ? "" : "s")];
+      if (d.emojis.length) lines.push("Top emojis: " + d.emojis.map(([e, n]) => e + " " + n.toLocaleString("en-US")).join("  "));
+      if (nNames) lines.push("Top reactors: " + names.slice(0, nNames).map((n) => "@" + n).join(" "));
+      if (d.winner) lines.push("Giveaway winner: @" + d.winner);
+      lines.push("Counted with Tapped In: " + SITE);
+      return lines.join("\n");
+    };
+    for (let n = names.length; n >= 0; n--) {
+      let text = make(d.title, n);
+      if (text.length <= POST_MAX) return text;
+      const room = d.title.length - (text.length - POST_MAX) - 1;
+      if (room >= 24) { text = make(d.title.slice(0, room).trimEnd() + "…", n); if (text.length <= POST_MAX) return text; }
+    }
+    return make("Space recap", 0).slice(0, POST_MAX);
+  }
+  // The PNG card is drawn here in the page (the dashboard's card needs your dashboard login, which this tab doesn't have).
+  function drawCard() {
+    const d = postData();
+    const W = 1200, H = 675;
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const EMO = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    const SANS = 'system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif';
+    const fit = (t, font, max) => { g.font = font; if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + "…").width > max) t = t.slice(0, -1); return t.trimEnd() + "…"; };
+    g.fillStyle = "#160509"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#f8f2ef"; g.font = "900 30px " + SANS; g.textBaseline = "alphabetic";
+    g.fillText("Tapped ", 60, 80);
+    const tw = g.measureText("Tapped ").width;
+    g.fillStyle = "#f2a39a"; g.font = "italic 900 30px " + SANS; g.fillText("In", 60 + tw, 80);
+    g.fillStyle = "#c3a9a6"; g.font = "22px " + SANS; g.textAlign = "right";
+    g.fillText(new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }), W - 60, 78);
+    g.textAlign = "left";
+    g.fillStyle = "#f8f2ef";
+    const tsz = (d.title || "").length > 60 ? 40 : (d.title || "").length > 34 ? 46 : 54;
+    const ttl = fit(d.title || "Space recap", "900 " + tsz + "px " + SANS, W - 120);
+    g.font = "900 " + tsz + "px " + SANS;
+    g.fillText(ttl, 60, 160);
+    g.fillStyle = "#c3a9a6"; g.font = "22px " + SANS;
+    g.fillText(d.total.toLocaleString("en-US") + " reactions · " + state.board.size + " reactors", 60, 205);
+    const col = (x, label) => { g.fillStyle = "#f2a39a"; g.font = "700 18px " + SANS; g.fillText(label, x, 270); };
+    col(60, "EMOJI MIX"); col(660, "TOP REACTORS");
+    const all = officialTotals().slice(0, 6);
+    const max = Math.max(1, all.length ? all[0][1] : 1);
+    all.forEach(([e, n], i) => {
+      const y = 320 + i * 50;
+      g.font = "30px " + EMO; g.fillStyle = "#f8f2ef"; g.fillText(e, 60, y);
+      g.fillStyle = "#43202a"; g.fillRect(115, y - 24, 330, 22);
+      g.fillStyle = "#a3213a"; g.fillRect(115, y - 24, Math.max(6, 330 * n / max), 22);
+      g.fillStyle = "#f8f2ef"; g.font = "700 24px " + SANS; g.fillText(n.toLocaleString("en-US"), 462, y - 3);
+    });
+    d.reactors.forEach((u, i) => {
+      const y = 320 + i * 50;
+      g.fillStyle = "#c3a9a6"; g.font = "700 24px " + SANS; g.fillText("#" + (i + 1), 660, y);
+      g.fillStyle = "#f8f2ef"; g.fillText(fit("@" + u.username, "700 26px " + SANS, 360), 710, y);
+      g.textAlign = "right"; g.fillStyle = "#f2a39a"; g.font = "800 26px " + SANS; g.fillText(String(u.total), W - 60, y); g.textAlign = "left";
+    });
+    if (!all.length) { g.fillStyle = "#c3a9a6"; g.font = "26px " + SANS; g.fillText("No reactions yet", 60, 330); }
+    if (d.winner) { g.fillStyle = "#c3a9a6"; g.font = "22px " + SANS; g.fillText("Giveaway winner: @" + d.winner, 60, 625); }
+    g.fillStyle = "#c3a9a6"; g.font = "22px " + SANS; g.textAlign = "right"; g.fillText("tappedin.fun", W - 60, 625); g.textAlign = "left";
+    return c;
+  }
+  const cardBlob = () => new Promise((res) => drawCard().toBlob(res, "image/png"));
+  const postUi = { note: "" };
+  const postNote = (t) => { postUi.note = t; render(); };
+  function postToJumbotron() {
+    if (!can("post")) { pick("post"); return; }
+    const text = buildPost();
+    state.tab = "post"; state.tabPicked = true;
+    // open synchronously so the browser counts it as part of the click
+    try { window.open("https://x.com/intent/post?text=" + encodeURIComponent(text), "_blank", "noopener,noreferrer"); } catch { /* popup blocked */ }
+    const ok = () => postNote("Copied the text and opened X.");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text, ok));
+    else fallbackCopy(text, ok);
+  }
+  async function downloadCard() {
+    if (!can("post")) return pick("post");
+    const blob = await cardBlob();
+    if (!blob) return postNote("Couldn't draw the card.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "tapped-in-results.png";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    postNote("Card downloaded.");
+  }
+  async function copyCard() {
+    if (!can("post")) return pick("post");
+    try {
+      const blob = await cardBlob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      postNote("Card image copied. Paste it into the post.");
+    } catch { postNote("Couldn't copy the image here. Use Download card."); }
+  }
+  function renderPost(into) {
+    const muted = { color: "#8b8b96", fontSize: "11px", lineHeight: "1.4" };
+    const text = buildPost();
+    into.append(h("div", { style: { whiteSpace: "pre-wrap", wordBreak: "break-word", padding: "8px", border: "1px solid #26262e", borderRadius: "8px", fontSize: "12px", lineHeight: "1.45" } }, text));
+    into.append(h("div", { style: Object.assign({}, muted, { marginTop: "4px" }) }, text.length + " characters"));
+    into.append(h("div", { style: { marginTop: "8px", display: "flex", flexWrap: "wrap", rowGap: "4px" } },
+      btn("Open X again", postToJumbotron, true), btn("Download card", downloadCard), btn("Copy card", copyCard)));
+    into.append(h("div", { style: Object.assign({}, muted, { marginTop: "8px" }) }, "Post it, then pin it to the Space's Jumbotron."));
+    if (postUi.note) into.append(h("div", { style: { marginTop: "4px", fontSize: "12px", color: "#c6ff3d" } }, postUi.note));
+  }
+
+  function renderGiveaway(into) {
+    const me = self();
+    const choices = giveawayChoices();
+    const muted = { color: "#8b8b96", fontSize: "11px", lineHeight: "1.4" };
+    const labelRow = (kids) => h("label", { style: { display: "flex", alignItems: "center", gap: "6px", marginTop: "6px", fontSize: "12px", cursor: "pointer" } }, kids);
+    into.append(h("div", { style: muted }, "Pick a random person we can name in this Space, or whoever sent a chosen emoji the most. Ties break at random. Skin-tone variants count as the same reaction. Silent listeners are not included — X does not share a full audience list."));
+    const radio = (mode, label) => {
+      const inp = h("input", { type: "radio", name: "ti-give-mode", onchange: () => { give.mode = mode; render(); } });
+      inp.checked = give.mode === mode;
+      return labelRow([inp, label]);
+    };
+    into.append(radio("all", "Anyone we can name in the Space"));
+    into.append(radio("top", "Whoever sent this emoji the most"));
+    if (give.mode === "top") {
+      into.append(h("div", { style: Object.assign({}, muted, { marginTop: "8px" }) }, "X Spaces reactions"));
+      const wrap = h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px" } });
+      for (const e of choices) wrap.append(btn(e, () => { give.emoji = e; render(); }, give.emoji === e));
+      into.append(wrap);
+    }
+    const meBox = h("input", { type: "checkbox", onchange: (ev) => { give.excludeMe = ev.target.checked; render(); } });
+    meBox.checked = give.excludeMe;
+    into.append(labelRow([meBox, "Leave me out" + (me.username ? " (@" + me.username + ")" : "")]));
+    const coBox = h("input", { type: "checkbox", onchange: (ev) => { give.excludeCohosts = ev.target.checked; render(); } });
+    coBox.checked = give.excludeCohosts;
+    into.append(labelRow([coBox, "Leave out co-hosts"]));
+    into.append(h("div", { style: Object.assign({}, muted, { marginTop: "8px" }) }, "Also leave out"));
+    const inp = h("input", {
+      type: "text", placeholder: "@alice @bob",
+      oninput: (ev) => { give.extra = ev.target.value; },
+      style: { width: "100%", marginTop: "4px", boxSizing: "border-box", background: "#1b1b21", color: "#ededf0", border: "1px solid #26262e", borderRadius: "7px", padding: "5px 8px", fontSize: "12px" },
+    });
+    inp.value = give.extra;
+    into.append(inp);
+    into.append(h("div", { style: { marginTop: "10px" } }, btn(give.busy ? "Drawing…" : (give.winner ? "Reroll" : "Draw a winner"), () => { if (!give.busy) startGiveaway(); })));
+    if (give.error) into.append(h("div", { style: { color: "#ff4d6d", fontSize: "12px", marginTop: "8px" } }, give.error));
+    if (give.rolling && give.rollHandle) {
+      into.append(h("div", { style: { marginTop: "10px", padding: "10px", border: "1px solid #26262e", borderRadius: "8px", textAlign: "center", fontSize: "16px", fontWeight: "700" } }, give.rollHandle));
+    } else if (give.winner) {
+      const w = give.winner;
+      const box = h("div", { style: { marginTop: "10px", padding: "10px", border: "1px solid #26262e", borderRadius: "8px", textAlign: "center" } });
+      box.append(h("div", { style: muted }, "Winner"));
+      box.append(h("div", { style: { fontSize: "18px", fontWeight: "800", margin: "4px 0" } }, "@" + w.handle));
+      if (w.mode === "top" && w.emoji) {
+        let line = w.emoji + " × " + w.score;
+        if (w.tied > 1) line += " · tied with " + (w.tied - 1) + " other" + (w.tied - 1 === 1 ? "" : "s");
+        box.append(h("div", { style: Object.assign({}, muted, { marginBottom: "6px" }) }, line));
+      }
+      box.append(btn(give.copied === w.handle ? "Copied" : "Copy @handle", () => copyWinner(w.handle)));
+      box.append(h("div", { style: Object.assign({}, muted, { marginTop: "6px", wordBreak: "break-all" }) }, "Drawn from " + w.pool + (w.pool === 1 ? " person" : " people") + ". Seed " + w.seed));
+      into.append(box);
+    }
+    if (give.history.length) {
+      into.append(h("div", { style: Object.assign({}, muted, { marginTop: "10px" }) }, "This session"));
+      give.history.forEach((g) => {
+        into.append(h("div", { style: { display: "flex", alignItems: "center", gap: "6px", padding: "3px 0", borderBottom: "1px solid #1b1b21", fontSize: "12px" } },
+          "@" + g.handle, g.emoji || null, h("span", { style: { marginLeft: "auto" } }, btn(give.copied === g.handle ? "Copied" : "Copy", () => copyWinner(g.handle)))));
+      });
+    }
+  }
 
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || !e.data[TAG] || e.data.dir !== "in") return;
-    if (e.data.type === "chatframe" && ownChat.cfg) {
-      const t = String(e.data.data || ""); const m = safe(t);
-      if (!firstTime(m ? msgKey(m) : t)) return;
-      diag.own.frames++; if (!state.connected) { state.connected = true; render(); }
-      onFrame(t, "own"); return;
-    }
-    if (e.data.type === "chathistory" && ownChat.cfg) {
-      const d = e.data.data || {};
-      diag.poll.http = d.status; if (d.error) diag.poll.lastError = String(d.error).slice(0, 120);
-      if (d.json) { const wait = ownChat.afterPage(d.json); if (wait < 3000) { clearTimeout(ownChat.pollTimer); ownChat.pollTimer = setTimeout(() => ownChat.poll(), wait); } }
-      return;
-    }
-    if (e.data.type === "chatstatus") { diag.own.status = String(e.data.data || "").slice(0, 160); if (/^closed|^gave up/.test(diag.own.status) && state.connected && !diag.hooked && !ownChat.cfg) { state.connected = false; render(); } return; }
     if (e.data.type === "sync") { state.sync = e.data.data; render(); }
+    if (e.data.type === "plan") { setPlan(e.data.data); render(); }
+    if (e.data.type === "chatframe" || e.data.type === "chathistory" || e.data.type === "chatstatus") onChatMessage(e.data.type, e.data.data);
   });
 
+  // ---------- plan gating ----------
+  // Free: live emoji counts, reaction and room counts, and syncing to the dashboard. The full plan: who reacted (feed + leaderboard),
+  // the giveaway picker and Post to Jumbotron. The server decides the plan; this is only the panel's view of it, so it is not a lock
+  // against someone editing their own copy of the extension. Counting and syncing never depend on the plan.
+  const TAB_FEATURE = { feed: "feed", top: "leaderboard", give: "giveaway", post: "post" };
+  const TAB_NAME = { feed: "The reaction feed", top: "The leaderboard", give: "The giveaway picker", post: "Post to Jumbotron" };
+  const isLocked = (tab) => !!TAB_FEATURE[tab] && !can(TAB_FEATURE[tab]);
+  function setPlan(p) {
+    if (!p || typeof p !== "object" || !p.features || typeof p.features !== "object") return;
+    const f = {};
+    for (const k of ["feed", "leaderboard", "giveaway", "post"]) f[k] = p.features[k] === true;
+    state.plan = { plan: String(p.plan || "free").slice(0, 12), state: String(p.state || "ok").slice(0, 12), features: f,
+      upgradeUrl: /^https:\/\/(tappedin\.fun|tappedin-spaces\.vercel\.app)\//.test(p.upgradeUrl || "") ? p.upgradeUrl : "https://tappedin.fun/#pricing" };
+  }
+  function pick(tab) { state.tab = tab; state.tabPicked = true; render(); }
+  function recheckPlan() { state.plan.state = "checking"; render(); post("plan?", { force: true }); }
+  function planNote() {
+    const s = state.plan.state;
+    if (s === "nokey") return "Add your Tapped In key (click the extension icon) so we can check your plan.";
+    if (s === "badkey") return "That key isn't recognized. Generate a new one on your dashboard.";
+    if (s === "offline") return "Couldn't reach Tapped In to check your plan, so this is the free view. It tries again every few minutes.";
+    if (s === "pending" || s === "checking") return "Checking your plan…";
+    return "";
+  }
+  function renderLocked(into, tab) {
+    const muted = { color: "#8b8b96", fontSize: "11px", lineHeight: "1.4" };
+    const note = planNote();
+    into.append(h("div", { style: { padding: "10px", border: "1px dashed #26262e", borderRadius: "8px" } },
+      h("div", { style: { fontWeight: "700", marginBottom: "4px" } }, TAB_NAME[tab] + " is part of the full Tapped In plan"),
+      // Digits inherit font-variant-emoji: emoji from the panel (so reactions stay in color). That pulls 7 and 1 from the emoji font, which has padded advance widths, and it reads as "$ 7 /mo or hold  1  HER ERA". Force text presentation on this line.
+      h("div", { style: Object.assign({}, muted, { fontSize: "12px", fontFamily: "system-ui, sans-serif", fontVariantEmoji: "text" }) }, "Free shows the live emoji counts. Unlock everything with Tapped In — $12/mo, 14 days free, or hold 1 HER ERA."),
+      note ? h("div", { style: Object.assign({}, muted, { marginTop: "6px" }) }, note) : null,
+      h("div", { style: { marginTop: "8px", display: "flex", alignItems: "center", flexWrap: "wrap", rowGap: "4px" } },
+        h("a", { href: state.plan.upgradeUrl, target: "_blank", rel: "noopener noreferrer", "data-tiupgrade": "1",
+          style: { background: "#c6ff3d", color: "#0b0b0d", borderRadius: "7px", padding: "3px 9px", fontSize: "11px", fontWeight: "700", textDecoration: "none", marginRight: "6px" } }, "See plans"),
+        btn("Already upgraded? Check again", recheckPlan))));
+  }
+
   // ---------- panel (plain DOM; x.com enforces Trusted Types so no innerHTML) ----------
-  let root, bodyEl, statusEl, syncEl;
+  // Always mounts on x.com as a small pill. Expands once a Space is detected (URL, dock overlay, or chat socket).
+  // Default corner is top-right so the Space dock at the bottom of the screen cannot cover it.
+  // If the browser supports the Popover API, the panel is promoted to the top layer (above X's dialogs).
+  let root, bodyEl, statusEl, syncEl, detailEl, resizeEl;
   function h(tag, props, ...kids) {
     const el = document.createElement(tag);
     if (props) for (const [k, v] of Object.entries(props)) {
-      if (k === "style") Object.assign(el.style, v);
-      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-      else el.setAttribute(k, v);
+      if (k === "style") {
+        try { Object.assign(el.style, v); } catch { /* ignore a bad style key */ }
+      } else if (k.startsWith("on") && typeof v === "function") {
+        el.addEventListener(k.slice(2), v);
+      } else if (v != null && v !== false) {
+        el.setAttribute(k, String(v));
+      }
     }
     for (const k of kids.flat()) if (k != null) el.append(k.nodeType ? k : document.createTextNode(String(k)));
     return el;
@@ -1019,73 +509,362 @@
     borderRadius: "7px", padding: "3px 9px", fontSize: "11px", fontWeight: "600", cursor: "pointer", marginRight: "4px",
   } }, label);
 
-  function ui() {
-    if (root || !IS_TOP) return;
-    if (!document.body) { document.addEventListener("DOMContentLoaded", ui, { once: true }); return; }
-    statusEl = h("span", { style: { color: "#8b8b96", fontSize: "11px" } });
-    syncEl = h("div", { style: { fontSize: "11px", marginTop: "6px" } });
-    bodyEl = h("div", { style: { maxHeight: "300px", overflowY: "auto", marginTop: "6px" } });
-    root = h("div", { style: {
-      position: "fixed", left: "12px", bottom: "12px", zIndex: 2147483647, width: "310px",
-      background: "rgba(11,11,13,.96)", color: "#ededf0", font: "12px/1.4 system-ui, sans-serif",
-      border: "1px solid #26262e", borderRadius: "12px", padding: "10px 12px", boxShadow: "0 10px 40px rgba(0,0,0,.6)",
-    } });
-    render();
-    document.body.appendChild(root);
-    makeDraggable();
+  function isPill() { return !spaceDetected() || state.min; }
+  function statusText() {
+    const s = state.sync;
+    if (s === "nokey") return "add your Tapped In key — click the extension icon";
+    if (s === "badkey") return "key rejected — generate a new one in your dashboard";
+    if (s === "error") return "sync hiccup — retrying";
+    if (s === "ok") return "synced";
+    if (state.connected) return "socket connected";
+    if (spaceDetected()) return "listening";
+    return "no Space detected";
+  }
+  function statusTone() {
+    const s = state.sync;
+    if (s === "nokey" || s === "badkey" || s === "error") return "#ff4d6d";
+    if (s === "ok" || state.connected) return "#c6ff3d";
+    if (spaceDetected()) return "#c6ff3d";
+    return "#8b8b96";
   }
 
-  // ---------- drag the panel by its header; remembers the spot ----------
+  function ui() {
+    if (root) { attachPanel(); return; }
+    if (!document.body) return; // bootUi() retries until body exists
+    try {
+      statusEl = h("div", { "data-tistatus": "1", style: { color: "#8b8b96", fontSize: "11px", marginTop: "2px" } });
+      syncEl = h("div", { style: { fontSize: "11px", marginTop: "4px" } }); // kept for older layout; statusEl is the visible line
+      detailEl = h("div", { style: { fontSize: "11px", color: "#8b8b96", marginTop: "2px" } });
+      bodyEl = h("div", { "data-tibody": "1", style: { maxHeight: "300px", overflowY: "auto", marginTop: "6px", flex: "1 1 auto", minHeight: "0" } });
+      resizeEl = h("div", { "data-tiresize": "1", title: "Drag to resize", style: {
+        position: "absolute", right: "0", bottom: "0", width: "18px", height: "18px",
+        cursor: "nwse-resize", touchAction: "none", zIndex: "2",
+        background: "linear-gradient(135deg, transparent 0 55%, #8b8b96 55% 68%, transparent 68% 78%, #8b8b96 78% 90%, transparent 90%)",
+      } });
+      root = h("div", { "data-tappedin": "1", style: {
+        position: "fixed", top: "16px", left: "auto", right: "auto", bottom: "auto",
+        margin: "0", zIndex: "2147483647",
+        width: "310px", maxWidth: "calc(100vw - 24px)", boxSizing: "border-box",
+        display: "flex", flexDirection: "column",
+        background: "rgba(11,11,13,.96)", color: "#ededf0", font: '12px/1.4 system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"', fontVariantEmoji: "emoji",
+        border: "1px solid #26262e", borderRadius: "12px", padding: "10px 12px",
+        boxShadow: "0 10px 40px rgba(0,0,0,.6)",
+        pointerEvents: "auto", isolation: "isolate",
+      } });
+      // Top layer so a Space dialog / dock overlay cannot cover the panel. manual = no light-dismiss.
+      try { root.setAttribute("popover", "manual"); } catch { /* old engine */ }
+      try { root.style.setProperty("font-variant-emoji", "emoji"); } catch { /* ignore */ }
+      attachPanel();
+      makeDraggable();
+      render();
+      watchDetach();
+      watchSpace();
+    } catch (err) {
+      console.error("[TappedIn] failed to mount the panel", err);
+    }
+  }
+
+  function attachPanel() {
+    if (!root) return;
+    // Prefer <html> over <body>: X often puts a transform / filter on body, which would
+    // make position:fixed stick to the page and scroll away if we are not in the top layer.
+    const parent = document.documentElement || document.body;
+    if (!parent) return;
+    const wasDetached = !root.isConnected;
+    try {
+      if (wasDetached) parent.appendChild(root);
+    } catch (err) {
+      try { (document.body || document.documentElement).appendChild(root); } catch { console.error("[TappedIn] could not attach panel", err); return; }
+    }
+    // Do not rewrite top/left here. pinChrome() used to set inset:auto on every 800ms
+    // check, which wiped the saved position and made the box bounce to the corner and back.
+    if (typeof root.showPopover === "function") {
+      try { if (!root.matches || !root.matches(":popover-open")) root.showPopover(); } catch { try { root.showPopover(); } catch { /* already open */ } }
+    }
+    if (wasDetached) applyPos();
+  }
+
+  function watchDetach() {
+    const kick = () => { if (root && !root.isConnected) attachPanel(); };
+    try {
+      new MutationObserver(kick).observe(document.documentElement, { childList: true, subtree: true });
+    } catch { /* ignore */ }
+    setInterval(kick, 1000);
+  }
+
+  function checkSpace() {
+    attachPanel();
+    const now = spaceDetected();
+    if (now !== lastSpaceSeen) {
+      lastSpaceSeen = now;
+      if (now) state.min = false;
+      render();
+    }
+  }
+  let lastSpaceSeen = false;
+  function watchSpace() {
+    lastSpaceSeen = spaceDetected();
+    const tick = checkSpace;
+    setInterval(tick, 800);
+    try {
+      new MutationObserver(tick).observe(document.body || document.documentElement, { childList: true, subtree: true });
+    } catch { /* ignore */ }
+    try {
+      const wrap = (name) => {
+        const orig = history[name];
+        if (typeof orig !== "function") return;
+        history[name] = function () {
+          const ret = orig.apply(this, arguments);
+          setTimeout(tick, 0);
+          return ret;
+        };
+      };
+      wrap("pushState"); wrap("replaceState");
+    } catch { /* ignore */ }
+    window.addEventListener("popstate", tick);
+  }
+
+  function bootUi() {
+    const go = () => { if (document.body) ui(); };
+    go();
+    if (root) return;
+    document.addEventListener("DOMContentLoaded", go, { once: true });
+    document.addEventListener("readystatechange", go);
+    try {
+      new MutationObserver(() => { if (document.body) go(); })
+        .observe(document.documentElement || document, { childList: true, subtree: true });
+    } catch { /* ignore */ }
+    setTimeout(go, 0);
+    setTimeout(go, 250);
+    setTimeout(go, 1000);
+    setTimeout(go, 3000);
+  }
+
+  // ---------- pin, drag, resize; remembers spot and size ----------
   const POS_KEY = "tappedin-panel-pos";
-  let pos = null; // {x, y} = top-left in px, or null for the default corner
-  try { pos = JSON.parse(localStorage.getItem(POS_KEY) || "null"); } catch { pos = null; }
-  function savePos() { try { pos ? localStorage.setItem(POS_KEY, JSON.stringify(pos)) : localStorage.removeItem(POS_KEY); } catch { /* storage blocked: just don't remember */ } }
+  const SIZE_KEY = "tappedin-panel-size";
+  const DEFAULT_W = 310, DEFAULT_BODY_MAX = 300, MIN_W = 260, MIN_H = 180, MARGIN = 16;
+  let pos = null; // {x, y} = top-left in viewport px, or null for the default corner (top-right)
+  let size = null; // {w, h} in px, or null for the default width and a content-sized height
+  let prevBox = null; // last size/pos, so "grow" can toggle back
+  try {
+    const raw = JSON.parse(localStorage.getItem(POS_KEY) || "null");
+    if (raw && typeof raw.x === "number" && typeof raw.y === "number" && isFinite(raw.x) && isFinite(raw.y)) pos = raw;
+  } catch { pos = null; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIZE_KEY) || "null");
+    if (raw && typeof raw.w === "number" && typeof raw.h === "number" && isFinite(raw.w) && isFinite(raw.h)) size = raw;
+  } catch { size = null; }
+  function savePos() { try { pos ? localStorage.setItem(POS_KEY, JSON.stringify(pos)) : localStorage.removeItem(POS_KEY); } catch { /* storage blocked */ } }
+  function saveSize() { try { size ? localStorage.setItem(SIZE_KEY, JSON.stringify(size)) : localStorage.removeItem(SIZE_KEY); } catch { /* storage blocked */ } }
+  function vw() { return (window.visualViewport && window.visualViewport.width) || window.innerWidth || 800; }
+  function vh() { return (window.visualViewport && window.visualViewport.height) || window.innerHeight || 600; }
+  function sizeLimits() {
+    return { minW: MIN_W, minH: MIN_H, maxW: Math.max(MIN_W, vw() - MARGIN * 2), maxH: Math.max(MIN_H, vh() - MARGIN * 2) };
+  }
+  function clamp(n, lo, hi) { return Math.min(Math.max(lo, n), hi); }
+  function measuredBox() {
+    const lim = sizeLimits();
+    const fallbackW = size ? size.w : (isPill() ? 220 : DEFAULT_W);
+    const fallbackH = size ? size.h : 48;
+    const w = root.offsetWidth || fallbackW;
+    const h = root.offsetHeight || fallbackH;
+    return { w: w || fallbackW, h: h || fallbackH, maxW: lim.maxW, maxH: lim.maxH, minW: lim.minW, minH: lim.minH };
+  }
+  function pinChrome() {
+    if (!root) return;
+    // Never set the `inset` shorthand: it clears top/left and was snapping the panel
+    // back to the default corner whenever attachPanel ran.
+    try {
+      root.style.setProperty("position", "fixed", "important");
+      root.style.setProperty("margin", "0", "important");
+      root.style.setProperty("transform", "none", "important");
+      root.style.setProperty("translate", "none", "important");
+      root.style.setProperty("z-index", "2147483647", "important");
+    } catch { /* ignore */ }
+  }
+  // Position is stored and applied as left/top only. right/bottom stay auto.
+  function setBox(left, top) {
+    pinChrome();
+    const l = left + "px", t = top + "px";
+    try {
+      root.style.setProperty("top", t, "important");
+      root.style.setProperty("left", l, "important");
+      root.style.setProperty("right", "auto", "important");
+      root.style.setProperty("bottom", "auto", "important");
+    } catch {
+      Object.assign(root.style, { top: t, left: l, right: "auto", bottom: "auto" });
+    }
+  }
+  function applySize() {
+    if (!root) return;
+    const pill = isPill();
+    const lim = sizeLimits();
+    try { root.style.setProperty("box-sizing", "border-box"); } catch { /* ignore */ }
+    root.style.display = "flex";
+    root.style.flexDirection = "column";
+    if (pill) {
+      root.style.width = "auto";
+      root.style.height = "auto";
+      root.style.maxWidth = lim.maxW + "px";
+      root.style.maxHeight = "none";
+      bodyEl.style.maxHeight = DEFAULT_BODY_MAX + "px";
+      bodyEl.style.flex = "0 1 auto";
+      bodyEl.style.minHeight = "0";
+      bodyEl.style.overflowY = "auto";
+      if (resizeEl) resizeEl.style.display = "none";
+      return;
+    }
+    if (size) {
+      size.w = clamp(size.w, lim.minW, lim.maxW);
+      size.h = clamp(size.h, lim.minH, lim.maxH);
+    }
+    const w = size ? size.w : clamp(DEFAULT_W, lim.minW, lim.maxW);
+    root.style.width = w + "px";
+    root.style.maxWidth = lim.maxW + "px";
+    if (size) {
+      root.style.height = size.h + "px";
+      root.style.maxHeight = lim.maxH + "px";
+      bodyEl.style.maxHeight = "none";
+    } else {
+      root.style.height = "auto";
+      root.style.maxHeight = lim.maxH + "px";
+      bodyEl.style.maxHeight = DEFAULT_BODY_MAX + "px";
+    }
+    bodyEl.style.flex = "1 1 auto";
+    bodyEl.style.minHeight = "0";
+    bodyEl.style.overflowY = "auto";
+    if (resizeEl) resizeEl.style.display = "";
+    root.setAttribute("data-tisize", (size ? size.w : w) + "x" + (size ? size.h : "auto"));
+  }
+  function defaultLeft(w) { return Math.max(0, vw() - MARGIN - w); }
+  // Only shift the box if it actually crosses a viewport edge. Never snap to the default corner.
+  function clampPosIfNeeded(x, y, w, h) {
+    const maxX = Math.max(0, vw() - w), maxY = Math.max(0, vh() - h);
+    let nx = x, ny = y;
+    if (x < 0) nx = 0;
+    else if (x > maxX) nx = maxX;
+    if (y < 0) ny = 0;
+    else if (y > maxY) ny = maxY;
+    return { x: nx, y: ny };
+  }
   function applyPos() {
     if (!root) return;
-    if (!pos) { Object.assign(root.style, { left: "12px", bottom: "12px", top: "auto", right: "auto" }); return; }
-    const w = root.offsetWidth || 310, hgt = root.offsetHeight || 60;
-    pos.x = Math.min(Math.max(0, pos.x), Math.max(0, window.innerWidth - w));
-    pos.y = Math.min(Math.max(0, pos.y), Math.max(0, window.innerHeight - hgt));
-    Object.assign(root.style, { left: pos.x + "px", top: pos.y + "px", bottom: "auto", right: "auto" });
+    applySize();
+    const box = measuredBox();
+    let x, y;
+    if (pos) {
+      const c = clampPosIfNeeded(pos.x, pos.y, box.w, box.h);
+      if (c.x !== pos.x || c.y !== pos.y) { pos.x = c.x; pos.y = c.y; savePos(); }
+      x = pos.x;
+      y = pos.y;
+    } else {
+      x = defaultLeft(box.w);
+      y = MARGIN;
+    }
+    setBox(x, y);
+  }
+  function resetLayout() {
+    pos = null;
+    size = null;
+    prevBox = null;
+    savePos();
+    saveSize();
+    applyPos();
+    render();
+  }
+  function isGrown() {
+    if (!size) return false;
+    const lim = sizeLimits();
+    return size.w >= lim.maxW - 8 && size.h >= lim.maxH - 8;
+  }
+  function toggleGrow() {
+    if (isGrown() && prevBox) {
+      pos = prevBox.pos;
+      size = prevBox.size;
+      prevBox = null;
+    } else {
+      prevBox = { pos: pos ? { x: pos.x, y: pos.y } : null, size: size ? { w: size.w, h: size.h } : null };
+      const lim = sizeLimits();
+      size = { w: lim.maxW, h: lim.maxH };
+      pos = { x: MARGIN, y: MARGIN };
+    }
+    savePos();
+    saveSize();
+    applyPos();
+    render();
+  }
+  // Window resize only: a position:fixed panel must not be re-applied on scroll, or
+  // it will fight the user's spot. Re-clamp only when the box no longer fits.
+  function onViewportResize() {
+    if (!root) return;
+    applyPos();
   }
   function makeDraggable() {
     applyPos();
-    let drag = null, lastDown = 0;
+    let drag = null, lastDown = 0, resizing = null;
     root.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !e.target.closest("[data-tidrag]") || e.target.closest("button,a,input")) return;
+      if (e.button !== 0) return;
+      if (e.target.closest("[data-tiresize]")) {
+        if (isPill()) return;
+        const r = root.getBoundingClientRect();
+        const w0 = r.width || size?.w || DEFAULT_W;
+        const h0 = r.height || size?.h || Math.max(MIN_H, r.height);
+        // Grow from the bottom-right corner, so pin the current top-left (even from the default corner).
+        if (!pos) { pos = { x: r.left, y: r.top }; savePos(); }
+        resizing = { w0, h0, x: e.clientX, y: e.clientY, id: e.pointerId };
+        try { root.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (!e.target.closest("[data-tidrag]") || e.target.closest("button,a,input,textarea,[data-tiresize]")) return;
       const now = Date.now();
-      if (now - lastDown < 350) { lastDown = 0; pos = null; savePos(); applyPos(); e.preventDefault(); return; } // double-click: back to the corner
+      if (now - lastDown < 350) { lastDown = 0; resetLayout(); e.preventDefault(); return; } // double-click: default corner and size
       lastDown = now;
       const r = root.getBoundingClientRect();
       drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
-      root.setPointerCapture(e.pointerId);
+      try { root.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       e.preventDefault();
     });
     root.addEventListener("pointermove", (e) => {
+      if (resizing && e.pointerId === resizing.id) {
+        const lim = sizeLimits();
+        size = {
+          w: clamp(resizing.w0 + (e.clientX - resizing.x), lim.minW, lim.maxW),
+          h: clamp(resizing.h0 + (e.clientY - resizing.y), lim.minH, lim.maxH),
+        };
+        applyPos();
+        return;
+      }
       if (!drag || e.pointerId !== drag.id) return;
       lastDown = 0; // it's a drag, not half of a double-click
       pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
       applyPos();
     });
-    const end = (e) => { if (drag && e.pointerId === drag.id) { drag = null; savePos(); } };
+    const end = (e) => {
+      if (resizing && e.pointerId === resizing.id) { resizing = null; savePos(); saveSize(); }
+      if (drag && e.pointerId === drag.id) { drag = null; savePos(); }
+    };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
-    window.addEventListener("resize", applyPos);
+    window.addEventListener("resize", onViewportResize);
+    try { window.visualViewport && window.visualViewport.addEventListener("resize", onViewportResize); } catch { /* ignore */ }
   }
 
+  function setDebug(on) {
+    debug = !!on;
+    try { localStorage.setItem(DEBUG_KEY, debug ? "1" : "0"); } catch { /* storage blocked */ }
+    console.log("[TappedIn] debug " + (debug ? "ON: opened sockets, unparsed frames and DOM candidates are logged here" : "OFF"));
+    render();
+  }
   function copyDebug() {
     const text = JSON.stringify({
-      v: "tappedin-1.21", page: location.pathname, room: state.room, connected: state.connected, count: state.count,
-      sockets: diag.sockets, hooked: diag.hooked, frames: diag.frames, parsed: diag.parsed,
-      http: httpSeen, streams: diag.streams, fromStreams: diag.streamSamples, sent: diag.sentSamples, sse: diag.sse, workers: diag.workers, rtc: diag.rtc, channels: diag.channels,
-      chat: diag.chat, ownChat: diag.own, poll: { ...diag.poll, samples: diag.poll.samples.filter((x) => x.bt !== 40 && x.bt !== 45).slice(0, 15) }, dcMsgs: diag.dcMsgs, liveTopics: diag.topics, liveSubscriptions: diag.subs, binSamples: diag.binSamples, audio: diag.id3, me: (() => { const m = self(); return m.username ? "@" + m.username : (m.id ? "id " + m.id : null); })(), meFrom: viewerMe ? "x viewer" : "cookie", joinedHint, hiddenFrames: diag.frames_, subframes: diag.subframes,
-      iframes: [...document.querySelectorAll("iframe")].slice(0, 20).map((f) => (f.getAttribute("src") || "(no src)").split("?")[0].slice(0, 150) + (f.getAttribute("sandbox") != null ? " [sandbox]" : "")), wmsgs: diag.wmsgs, fromWorkers: diag.wsamples, toWorkers: diag.wout,
-      spaceOnPage: !!document.querySelector('[data-testid*="pace" i], [aria-label*="Space" i]'),
-      knownIds: ids.size, unnamed: unresolvedSamples, recent: diag.recent.slice(-40),
+      v: VERSION, plan: state.plan.plan + "/" + state.plan.state, room: state.room, urlRoom: urlRoom(), connected: state.connected, space: spaceDetected(),
+      knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, unparsedFrames: diag.unparsed,
+      domCandidates: diag.dom, samples: unresolvedSamples,
     }, null, 1);
-    const done = () => alert("Debug info copied — paste it to Claude.");
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => prompt("Copy this:", text));
-    else prompt("Copy this:", text);
+    navigator.clipboard.writeText(text).then(() => alert("Debug info copied — paste it to whoever's helping you fix this."), () => prompt("Copy this:", text));
   }
 
   // Wipes the panel only. Anything already synced stays on the dashboard.
@@ -1098,41 +877,64 @@
 
   function render() {
     if (!root) return;
-    if (pos) requestAnimationFrame(applyPos); // panel may have grown: keep it on screen
-    root.replaceChildren(...[
-      h("div", { "data-tidrag": "1", title: "Drag to move · double-click to reset", style: { display: "flex", alignItems: "center", gap: "8px", cursor: "move", userSelect: "none", touchAction: "none" } },
-        h("strong", { style: { fontSize: "13px" } }, "⠿ tapped", h("span", { style: { color: "#c6ff3d" } }, "in")),
-        statusEl,
-        h("span", { style: { marginLeft: "auto", display: "flex" } },
-          btn("Clear", clearPanel),
-          btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }))),
-      state.title ? h("div", { style: { marginTop: "4px", fontSize: "12px", fontWeight: "700", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
-        state.title, state.host ? h("span", { style: { color: "#8b8b96", fontWeight: "400" } }, ` · @${state.host}`) : null) : null,
-      syncEl,
-    ].filter(Boolean));
-    statusEl.textContent = (!diag.hooked && !state.connected && !state.room)
-      ? (spaceFromUrl() ? "○ waiting for the Space chat — hit Start listening" : "○ open a Space to start")
-      : `${state.connected ? "● live" : "○ idle"} · ${state.count} reactions${state.listeners != null ? ` · ${state.listeners} listening` : ""}`;
-    statusEl.style.color = state.connected ? "#c6ff3d" : "#8b8b96";
+    try { renderInner(); } catch (err) { console.error("[TappedIn] render error", err); }
+  }
+  function renderInner() {
+    const pill = isPill();
+    root.setAttribute("data-mode", pill ? "pill" : "open");
+    root.setAttribute("data-status", statusText());
+    root.style.padding = pill ? "8px 10px" : "10px 12px";
+    applySize();
+    statusEl.textContent = statusText();
+    statusEl.style.color = statusTone();
+    const extra = [];
+    if (spaceDetected() && state.count) extra.push(state.count + " reaction" + (state.count === 1 ? "" : "s"));
+    if (state.listeners != null) extra.push(state.listeners + " in the room");
+    detailEl.textContent = extra.join(" · ");
+    detailEl.style.display = extra.length ? "" : "none";
 
-    const s = state.sync;
-    syncEl.textContent =
-      s === "ok" ? "✓ syncing to your dashboard" :
-      s === "nokey" ? "⚠ add your Tapped In key — click the extension icon" :
-      s === "badkey" ? "⚠ key rejected — generate a new one in your dashboard" :
-      s === "error" ? "⚠ sync hiccup — retrying" : "";
-    syncEl.style.color = s === "ok" ? "#8b8b96" : "#ff4d6d";
+    root.replaceChildren(...[
+      h("div", { "data-tidrag": "1", title: "Drag to move · double-click to reset size and position", style: { display: "flex", alignItems: "center", gap: "8px", cursor: "move", userSelect: "none", touchAction: "none", flexShrink: "0" } },
+        h("strong", { style: { fontSize: "13px" } }, "⠿ tapped", h("span", { style: { color: "#c6ff3d" } }, "in")),
+        h("span", { style: { marginLeft: "auto", display: "flex", flexShrink: "0", flexWrap: "wrap", justifyContent: "flex-end" } },
+          spaceDetected() && !pill ? btn(isGrown() ? "shrink" : "grow", toggleGrow) : null,
+          spaceDetected() || pos || size ? btn("reset", resetLayout) : null,
+          spaceDetected() ? btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }) : null)),
+      statusEl,
+      detailEl,
+    ].filter(Boolean));
+    if (pill) { applyPos(); return; }
+
+    root.append(syncEl);
+    syncEl.textContent = "";
+    if (state.title) root.append(h("div", { style: { marginTop: "4px", fontSize: "12px", fontWeight: "700", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
+      state.title, state.host ? h("span", { style: { color: "#8b8b96", fontWeight: "400" } }, ` · @${state.host}`) : null));
 
     const topE = [...state.emojiTotals].sort((a, b) => b[1] - a[1]).slice(0, 6);
     if (topE.length) root.append(h("div", { style: { marginTop: "6px", display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "13px" } },
       topE.map(([e, n]) => h("span", null, e, h("span", { style: { color: "#8b8b96", fontSize: "11px", marginLeft: "2px" } }, n)))));
-    if (state.min) return;
-    const unnamed = state.feed.filter((r) => !r.username).length;
-    root.append(h("div", { style: { marginTop: "8px", display: "flex", alignItems: "center" } },
-      btn("Feed", () => { state.tab = "feed"; render(); }, state.tab === "feed"),
-      btn("Leaderboard", () => { state.tab = "top"; render(); }, state.tab === "top"),
-      btn("Emojis", () => { state.tab = "emojis"; render(); }, state.tab === "emojis"),
-      h("span", { style: { marginLeft: "auto" } }, btn(unnamed ? `${unnamed} unnamed · debug` : "debug", copyDebug))), bodyEl);
+    const unnamed = can("feed") ? state.feed.filter((r) => !r.username).length : 0;
+    // On Free, land on the emoji counts. A locked tab only opens when someone clicks it.
+    const tab = isLocked(state.tab) && !state.tabPicked ? "emojis" : state.tab;
+    // Locked features stay visible but dimmed, so it's clear what the full plan adds.
+    const tb = (label, t) => {
+      const el = btn(label, () => pick(t), tab === t);
+      if (isLocked(t)) { el.style.opacity = "0.55"; el.title = TAB_NAME[t] + " is part of the full Tapped In plan"; el.setAttribute("data-tilocked", "1"); }
+      return el;
+    };
+    if (spaceDetected()) {
+      const jb = btn("Post to Jumbotron", postToJumbotron, tab === "post");
+      if (isLocked("post")) { jb.style.opacity = "0.55"; jb.title = "Post to Jumbotron is part of the full Tapped In plan"; jb.setAttribute("data-tilocked", "1"); }
+      root.append(h("div", { style: { marginTop: "8px" } }, jb));
+    }
+    root.append(h("div", { style: { marginTop: "8px", display: "flex", alignItems: "center", flexWrap: "wrap", rowGap: "4px" } },
+      tb("Feed", "feed"),
+      tb("Leaderboard", "top"),
+      tb("Emojis", "emojis"),
+      tb("Giveaway", "give"),
+      btn(debug ? "debug on" : "debug", () => setDebug(!debug), debug),
+      btn("Clear", clearPanel),
+      unnamed || debug ? h("span", { style: { marginLeft: "auto" } }, btn(unnamed ? `${unnamed} unnamed · copy debug` : "copy debug", copyDebug)) : null), bodyEl);
     bodyEl.replaceChildren();
     const row = (kids) => h("div", { style: { padding: "3px 0", borderBottom: "1px solid #1b1b21", display: "flex", gap: "6px", alignItems: "center" } }, kids);
     const who = (u) => u.username
@@ -1142,10 +944,16 @@
         ? h("a", { href: `https://x.com/i/user/${u.userId}`, target: "_blank", title: "Name not sent by X yet — click to open their profile", style: { color: "#8b8b96", textDecoration: "none" } },
             u.displayName || "unknown", ` · #${u.userId.slice(-5)} ↗`)
         : h("span", { style: { color: "#8b8b96" } }, u.displayName || "unknown");
-    if (state.tab === "feed") {
-      if (!state.feed.length) bodyEl.append(h("div", { style: { color: "#8b8b96" } }, state.room ? "Waiting for reactions…" : "Join a Space to start."));
-      state.feed.forEach((r) => bodyEl.append(row([h("span", { style: { fontSize: "15px" } }, r.emoji), who(r)])));
-    } else if (state.tab === "emojis") {
+    if (isLocked(tab)) {
+      renderLocked(bodyEl, tab);
+    } else if (tab === "post") {
+      renderPost(bodyEl);
+    } else if (tab === "give") {
+      renderGiveaway(bodyEl);
+    } else if (tab === "feed") {
+      if (!state.feed.length) bodyEl.append(h("div", { style: { color: "#8b8b96" } }, state.room || spaceDetected() ? "Waiting for reactions…" : "Join a Space to start."));
+      state.feed.forEach((r) => bodyEl.append(row([h("span", { style: { fontSize: "15px" } }, r.emoji), who(r), r.dom ? h("span", { title: "Seen on screen (not from the chat feed): panel only, not synced", style: { color: "#8b8b96", fontSize: "10px", marginLeft: "auto" } }, "screen") : null])));
+    } else if (tab === "emojis") {
       const all = [...state.emojiTotals].sort((a, b) => b[1] - a[1]);
       if (!all.length) bodyEl.append(h("div", { style: { color: "#8b8b96" } }, "No reactions yet."));
       const max = all.length ? all[0][1] : 1;
@@ -1168,8 +976,25 @@
             Object.entries(u.emojis || {}).sort((a, b) => b[1] - a[1]).map(([e, n]) =>
               h("span", { style: { whiteSpace: "nowrap" } }, e, h("span", { style: { fontSize: "11px", color: "#bdbdc6", marginLeft: "1px" } }, n)))))));
     }
+    if (resizeEl) root.append(resizeEl);
+    applyPos();
   }
 
-  window.__hoodwatch = { _parse: parse, _learn: learn, _ids: ids };
-  if (document.readyState !== "loading") ui(); else document.addEventListener("DOMContentLoaded", ui, { once: true });
+  window.__hoodwatch = {
+    version: VERSION, debug: setDebug, diag,
+    _parse: parse, _parseAll: parseAll, _learn: learn, _ids: ids, _roster: roster, _state: state, _wholeEmoji: wholeEmoji,
+    _setPlan: (p) => { setPlan(p); render(); }, _startGiveaway: startGiveaway, _plan: () => state.plan, _can: can, _normalizeEmoji: normalizeEmoji, _qualify: qualify, _graphemes: graphemes, _mergeEmojiKeys: mergeEmojiKeys, _baseEmoji: baseEmoji, _buildPost: buildPost, _postToJumbotron: postToJumbotron, _drawCard: drawCard, _countToward: countToward, _giveawayChoices: giveawayChoices, _givePool: givePool, _give: give, _namedPeople: namedPeople, _parseGiveHandles: parseGiveHandles, _drawFair: drawFair, SPACE_REACTIONS,
+    _handleFrame: handleFrame, _onAccessChat: onAccessChat, _ownChat: ownChat, _takeHistory: takeHistory, _parseDeepAll: parseDeepAll, _onChatMessage: onChatMessage, _domProcess: domProcess, _urlRoom: urlRoom,
+    _spaceDetected: spaceDetected, _statusText: statusText, _attach: attachPanel, _checkSpace: checkSpace,
+    _applyPos: applyPos, _resetLayout: resetLayout, _sizeLimits: sizeLimits,
+    _setPanelBox: (box) => {
+      if (!box) { resetLayout(); return; }
+      if (typeof box.x === "number" && typeof box.y === "number") pos = { x: box.x, y: box.y };
+      if (typeof box.w === "number" && typeof box.h === "number") size = { w: box.w, h: box.h };
+      savePos(); saveSize(); applyPos(); render();
+    },
+    _getPanelBox: () => ({ pos: pos ? { x: pos.x, y: pos.y } : null, size: size ? { w: size.w, h: size.h } : null }),
+  };
+  startDomObserver();
+  bootUi();
 })();
