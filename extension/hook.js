@@ -2,17 +2,17 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.22.0");
+  console.log("[TappedIn] loaded v1.23.0");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.22.0";
+  const VERSION = "tappedin-1.23.0";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
   let debug = false;
   try { debug = localStorage.getItem(DEBUG_KEY) === "1"; } catch { /* storage blocked */ }
-  const diag = { sockets: [], unparsed: [], fetches: [], dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
+  const diag = { sockets: [], unparsed: [], fetches: [], reqs: [], workers: [], rtc: { pcs: 0, channels: [] }, sse: [], clip: 0, dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
   const ring = (arr, item, max) => { arr.push(item); if (arr.length > max) arr.shift(); };
   const dlog = (...a) => { if (debug) console.log("%c[TappedIn]", "color:#c6ff3d;background:#0b0b0d;padding:1px 4px", ...a); };
   const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed", tabPicked: false,
@@ -125,6 +125,7 @@
       participants_total: num(parts.total),
     };
     const key = String(m.rest_id);
+    noteCandidate(key, "AudioSpaceById", { title: meta.title, state: meta.state, host: meta.host_handle });
     noteParticipants(key, creator, admins, speakers, parts, (x) => x && x.user_results);
     const prev = metas.get(key);
     // keep the richest speaker/co-host lists we've seen (people drop off stage over time)
@@ -212,7 +213,7 @@
 
   // Anything that can tell us who is in a Space: AudioSpaceById / AudioSpaceByRestId GraphQL, the Periscope-side
   // proxsee/pscp APIs (accessChat, live_video_stream), participant lists, and user lookups by id.
-  const SPACE_API = /AudioSpace|audiospace|live_video_stream|accessChat|proxsee|pscp\.tv|periscope\.tv|\/spaces?\b|chatnow|Participants|UserByRestId|UsersByRestIds/i;
+  const SPACE_API = /AudioSpace|audiospace|Broadcast|live_video_stream|accessChat|proxsee|pscp\.tv|periscope\.tv|\/spaces?\b|chatnow|Participants|UserByRestId|UsersByRestIds/i;
   const urlOf = (input) => {
     try {
       if (typeof input === "string") return input;
@@ -228,9 +229,10 @@
       const p = nativeFetch.apply(this, arguments);
       try {
         const url = urlOf(input);
+        noteRequest(url, "fetch");
         if (url && SPACE_API.test(url)) {
           dlog("fetch hit", url.slice(0, 160));
-          ring(diag.fetches, url.slice(0, 160), 20);
+          ring(diag.fetches, shortUrl(url), 20);
           const isAccess = /accessChat/i.test(url);
           p.then((r) => r.clone().json()).then((j) => { if (isAccess) onAccessChat(j); learn(j); }).catch(() => {});
         }
@@ -243,9 +245,10 @@
   XMLHttpRequest.prototype.open = function (method, url) {
     try {
       const u = urlOf(url);
+      noteRequest(u, "xhr");
       if (u && SPACE_API.test(u)) {
         dlog("xhr hit", u.slice(0, 160));
-        ring(diag.fetches, "xhr " + u.slice(0, 160), 20);
+        ring(diag.fetches, "xhr " + shortUrl(u), 20);
         this.addEventListener("load", () => {
           try {
             const body = this.responseType === "json" ? this.response : (this.responseType === "" || this.responseType === "text") ? safe(this.responseText) : null;
@@ -592,7 +595,75 @@
   ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach((k) => (Patched[k] = Native[k]));
   window.WebSocket = Patched;
 
-  function joinRoom(r, why) {
+  // v1.23: X's new Spaces panel opened no WebSocket we could see. Watch (read-only) the other ways a page can
+  // talk to a server so the debug dump shows where the Space traffic went: workers, WebRTC data channels, SSE.
+  const shortUrl = (u) => {
+    try {
+      const x = new URL(String(u), location.href);
+      const path = x.pathname.split("/").map((seg) => (seg.length > 48 ? seg.slice(0, 8) + "…" : seg)).join("/");
+      return (x.origin === location.origin ? "" : x.protocol + "//" + x.host) + path;
+    } catch { return String(u || "").split(/[?#]/)[0].slice(0, 120); }
+  };
+  function wrapCtor(name, onMake) {
+    const N = window[name];
+    if (typeof N !== "function") return;
+    const W = function (a, b) {
+      const obj = arguments.length > 1 ? new N(a, b) : new N(a);
+      try { onMake(obj, a); } catch { /* never break the page */ }
+      return obj;
+    };
+    W.prototype = N.prototype;
+    try { Object.setPrototypeOf(W, N); } catch { /* ignore */ }
+    window[name] = W;
+  }
+  const workerNote = (kind) => (w, url) => {
+    const rec = { kind, url: shortUrl(url && url.href ? url.href : url), msgs: 0, shape: null, t: new Date().toISOString() };
+    ring(diag.workers, rec, 15);
+    const port = kind === "SharedWorker" ? w.port : w;
+    if (port && port.addEventListener) port.addEventListener("message", (e) => {
+      rec.msgs++;
+      const d = e.data;
+      if (rec.msgs <= 3 || rec.msgs % 50 === 0) rec.shape = briefShape(d);
+      if (typeof d === "string" && state.room) handleFrame(d, false, "worker:" + rec.url);
+    });
+  };
+  wrapCtor("Worker", workerNote("Worker"));
+  wrapCtor("SharedWorker", workerNote("SharedWorker"));
+  wrapCtor("EventSource", (es, url) => {
+    const rec = { url: shortUrl(url), msgs: 0 }; ring(diag.sse, rec, 10);
+    es.addEventListener("message", (e) => { rec.msgs++; if (typeof e.data === "string") handleFrame(e.data, false, "sse:" + rec.url); });
+  });
+  wrapCtor("RTCPeerConnection", (pc) => {
+    diag.rtc.pcs++;
+    const watchChannel = (ch) => {
+      if (!ch) return;
+      const rec = { label: String(ch.label || "").slice(0, 60), msgs: 0 }; ring(diag.rtc.channels, rec, 10);
+      ch.addEventListener("message", (e) => {
+        rec.msgs++;
+        const d = e.data;
+        if (typeof d === "string") handleFrame(d, false, "rtc:" + rec.label);
+        else if (d && d.byteLength != null && typeof TextDecoder !== "undefined") {
+          try { const t = new TextDecoder().decode(d); if (/^\s*[{[]/.test(t)) handleFrame(t, false, "rtc:" + rec.label); } catch { /* binary */ }
+        }
+      });
+    };
+    pc.addEventListener("datachannel", (e) => watchChannel(e.channel));
+    const orig = pc.createDataChannel;
+    if (typeof orig === "function") pc.createDataChannel = function () { const ch = orig.apply(this, arguments); try { watchChannel(ch); } catch { /* ignore */ } return ch; };
+  });
+  // "Copy link" from the Space's share menu hands us its id.
+  try {
+    const cb = navigator.clipboard;
+    if (cb && typeof cb.writeText === "function") {
+      const origWrite = cb.writeText.bind(cb);
+      cb.writeText = function (text) {
+        try { const m = SPACE_LINK.exec(String(text || "")); if (m) { diag.clip++; noteCandidate(m[1], "copied link", { strong: true }); } } catch { /* ignore */ }
+        return origWrite.apply(null, arguments);
+      };
+    }
+  } catch { /* ignore */ }
+
+  function joinRoom(r, why, domTitle) {
     if (!r || r === state.room) return;
     dlog("room =", r, "(" + why + ")");
     // moving to another Space: close out the old one so it doesn't stay "live" forever on the dashboard
@@ -604,9 +675,11 @@
     recentSocket.length = 0; domCounted.length = 0;
     // The tab title is only trusted on that Space's own page; elsewhere it's the profile/post/home you
     // were looking at (or the previous Space, since X updates it late), which was showing up as the title.
-    post("join", { room: r, title: urlRoom() === r ? spaceTitle() : null });
+    post("join", { room: r, title: urlRoom() === r ? spaceTitle() : (domTitle || null) });
+    panel.roomVia = why; panel.joinedRoom = panel.el ? r : null;
     const known = metas.get(r) || (urlRoom() && urlRoom() !== r && metas.get(urlRoom())) || null;
     if (known) { post("meta", { room: r, meta: known }); state.title = known.title; state.host = known.host_handle; }
+    else if (domTitle) { state.title = domTitle; state.host = panel.hostHandle || null; }
     if (roster.has(r)) sendRoster(r, r);
     else if (urlRoom() && urlRoom() !== r && roster.has(urlRoom()) && !metas.has(r)) sendRoster(urlRoom(), r);
     // hand over everything we learned before the chat connected
@@ -971,9 +1044,246 @@
   function spaceUiPresent() {
     try { return !!(document.body && document.querySelector(SPACE_UI_SEL)); } catch { return false; }
   }
-  function spaceDetected() {
-    return !!(state.connected || state.room || urlRoom() || spaceUiPresent());
+  // ---------- v1.23: X's new Spaces panel (rolled out Dec 2026) ----------
+  // The Space now opens as a floating panel on top of x.com/home: the address never changes, there are no
+  // Space test ids, and the page opens no chat socket we can see. So we recognise the panel by what a person
+  // sees (a "Leave"/"End" button next to "Request to speak" / "N listening" / Host labels), and learn the
+  // Space id from X's own Space lookups, links inside the panel, or a copied Space link.
+  const SPACE_LINK = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]{8,20})/;
+  const LEAVE_RE = /^(leave|leave space|leave quietly|end|end space|end this space)$/i;
+  const PANEL_TEXT_RE = /request to speak|[\d.,]+\s*[KkMm]?\s+listening\b|\bco-?host\b|\bspeakers?\b|\blistening\b/i;
+  const LISTEN_RE = /([\d][\d.,]*)\s*([KkMm])?\s+listening\b/i;
+  const panel = { el: null, at: 0, seenAt: 0, goneAt: 0, reasons: [], title: null, hostName: null, hostHandle: null, listeners: null, hrefRoom: null,
+    leaveClicked: 0, roomVia: null, joinedRoom: null, lastOcc: null, ended: [] };
+  const candidates = new Map(); // id -> { id, src: [..], t, title, state, strong }
+  function noteCandidate(id, src, extra) {
+    if (!id || !/^[A-Za-z0-9]{8,20}$/.test(String(id))) return;
+    id = String(id);
+    const c = candidates.get(id) || { id, src: [], t: Date.now(), first: Date.now(), title: null, state: null, strong: false };
+    if (!c.src.includes(src)) c.src.push(src);
+    c.t = Date.now();
+    if (extra) { if (extra.title) c.title = extra.title; if (extra.state) c.state = extra.state; if (extra.host) c.host = extra.host; if (extra.strong) c.strong = true; }
+    candidates.delete(id); candidates.set(id, c);
+    panelCheckedAt = 0; // look again on the next check
+    if (candidates.size > 60) candidates.delete(candidates.keys().next().value);
   }
+  function noteRequest(url, how) {
+    if (!url) return;
+    try {
+      ring(diag.reqs, (how === "xhr" ? "xhr " : "") + shortUrl(url), 60);
+      if (/AudioSpace|Broadcast|\/spaces?\b/i.test(url)) {
+        let q = url; try { q = decodeURIComponent(url); } catch { /* keep raw */ }
+        const m = /"(?:id|space_id|rest_id|broadcast_id)"\s*:\s*"([A-Za-z0-9]{8,20})"/.exec(q) || SPACE_LINK.exec(q);
+        if (m) noteCandidate(m[1], "request");
+      }
+    } catch { /* ignore */ }
+  }
+  // Visible words with a space between elements (textContent glues "Speaker" and "542 listening" together).
+  function spacedText(el, cap) {
+    let out = "", n;
+    const w = document.createTreeWalker(el, 4, null);
+    while ((n = w.nextNode())) { out += n.nodeValue + " "; if (out.length > (cap || 12000)) break; }
+    return out.replace(/\s+/g, " ");
+  }
+  const noLayout = () => { try { return !document.documentElement.getClientRects().length; } catch { return true; } };
+  function visible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.closest("[hidden],[aria-hidden=\"true\"],[data-tappedin]")) return false;
+    if (noLayout()) return true; // test DOMs have no layout
+    try { if (!el.getClientRects().length) return false; const cs = getComputedStyle(el); return cs.visibility !== "hidden" && cs.display !== "none"; } catch { return true; }
+  }
+  const labelOf = (el) => ((el.getAttribute && el.getAttribute("aria-label")) || el.textContent || "").replace(/\s+/g, " ").trim();
+  function findPanel() {
+    const reasons = [];
+    if (!document.body) return { el: null, reasons };
+    const buttons = document.body.querySelectorAll("button, [role=\"button\"], a[role=\"link\"]");
+    const tryClimb = (start, why, need) => {
+      let el = start.parentElement;
+      for (let i = 0; el && i < 14 && el !== document.body; i++, el = el.parentElement) {
+        if ((el.textContent || "").length > 12000) break; // walked out into the page
+        const t = spacedText(el);
+        if (need.test(t)) { reasons.push(why); return el; }
+      }
+      return null;
+    };
+    let found = null;
+    for (const b of buttons) {
+      if (b.closest("[data-tappedin]")) continue;
+      const txt = (b.textContent || "").replace(/\s+/g, " ").trim(), aria = (b.getAttribute("aria-label") || "").trim();
+      if (LEAVE_RE.test(txt) || LEAVE_RE.test(aria)) {
+        if (!visible(b)) continue;
+        found = tryClimb(b, "leave button + space text", PANEL_TEXT_RE);
+        if (found) break;
+      }
+    }
+    if (!found) {
+      for (const b of buttons) {
+        if (b.closest("[data-tappedin]")) continue;
+        if (/^request to speak$/i.test(labelOf(b)) && visible(b)) { found = tryClimb(b, "request to speak + listening", /listening|\blive\b/i); if (found) break; }
+      }
+    }
+    if (!found && spaceUiPresent()) { found = document.querySelector(SPACE_UI_SEL); reasons.push("space test id"); }
+    return { el: found, reasons };
+  }
+  function leafTexts(root, max) {
+    const out = [];
+    const w = document.createTreeWalker(root, 4, null);
+    let n;
+    while ((n = w.nextNode()) && out.length < (max || 250)) {
+      const t = n.nodeValue.replace(/\s+/g, " ").trim();
+      if (t && n.parentElement && !n.parentElement.closest("button, [role=\"button\"]")) out.push({ t, el: n.parentElement });
+      else if (t && n.parentElement) out.push({ t, el: n.parentElement, inButton: true });
+    }
+    return out;
+  }
+  const SKIP_TITLE = /^(live|leave|end|request to speak|host|co-?host|speaker|speakers|listening|shared by.*|\d[\d.,]*\s*[KkMm]?(\s+listening)?|·|•)$/i;
+  function readPanel(el) {
+    const leaves = leafTexts(el);
+    let title = null;
+    const head = el.querySelector("h1, h2, h3, [role=\"heading\"]");
+    if (head && head.textContent.trim() && !SKIP_TITLE.test(head.textContent.trim())) title = head.textContent.replace(/\s+/g, " ").trim();
+    if (!title) {
+      const li = leaves.findIndex((x) => /^live$/i.test(x.t));
+      const from = li >= 0 ? li + 1 : 0;
+      const hit = leaves.slice(from).find((x) => !x.inButton && x.t.length >= 2 && !SKIP_TITLE.test(x.t));
+      if (hit) title = hit.t;
+    }
+    let hostName = null, hostHandle = null;
+    const hostLeaf = leaves.find((x) => /^host$/i.test(x.t));
+    if (hostLeaf) {
+      let box = hostLeaf.el;
+      for (let i = 0; box && i < 5 && box !== el; i++, box = box.parentElement) {
+        const names = leafTexts(box, 10).filter((x) => !/^host$/i.test(x.t) && !SKIP_TITLE.test(x.t));
+        if (names.length) {
+          hostName = names[0].t.slice(0, 80);
+          const a = box.querySelector("a[href]");
+          hostHandle = a ? handleFromHref(a.getAttribute("href")) : null;
+          if (!hostHandle) { const img = box.querySelector("img[alt]"); const alt = img && img.getAttribute("alt"); if (alt && /^@?[A-Za-z0-9_]{1,15}$/.test(alt)) hostHandle = alt.replace(/^@/, ""); }
+          break;
+        }
+      }
+    }
+    let listeners = null;
+    const lm = LISTEN_RE.exec(spacedText(el));
+    if (lm) {
+      let n = Number(lm[1].replace(/,/g, ""));
+      if (lm[2]) n = Math.round(n * (/k/i.test(lm[2]) ? 1e3 : 1e6));
+      if (isFinite(n)) listeners = n;
+    }
+    let hrefRoom = null;
+    for (const a of el.querySelectorAll("[href], [data-href], [data-url]")) {
+      const v = a.getAttribute("href") || a.getAttribute("data-href") || a.getAttribute("data-url") || "";
+      const m = SPACE_LINK.exec(v); if (m) { hrefRoom = m[1]; break; }
+    }
+    if (!hrefRoom) { const m = SPACE_LINK.exec(el.innerHTML || ""); if (m) hrefRoom = m[1]; }
+    return { title: title ? title.slice(0, 200) : null, hostName, hostHandle, listeners, hrefRoom };
+  }
+  const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").replace(/[…\.]+$/, "").trim();
+  function pickRoom() {
+    if (panel.hrefRoom) return { id: panel.hrefRoom, why: "link in the Space panel" };
+    const now = Date.now();
+    const strong = [...candidates.values()].filter((c) => c.strong && now - c.t < 120000 && c.t >= panel.seenAt - 30000);
+    if (strong.length) return { id: strong[strong.length - 1].id, why: "copied Space link" };
+    if (panel.title) {
+      const want = norm(panel.title);
+      const hits = [...new Set([...candidates.values()].filter((c) => c.title && (norm(c.title) === want || (want.length >= 8 && norm(c.title).startsWith(want)))).map((c) => c.id))];
+      if (hits.length === 1) return { id: hits[0], why: "title matched X's Space info" };
+    }
+    // Only Space looked up right when the panel opened (X looks up the Space you join). Weaker, so it needs to be the only one.
+    const near = [...candidates.values()].filter((c) => c.first >= panel.seenAt - 15000 && c.first <= panel.seenAt + 20000 && (!c.state || /running|live/i.test(c.state)));
+    if (near.length === 1 && !(panel.title && near[0].title && norm(near[0].title) !== norm(panel.title))) return { id: near[0].id, why: "only Space looked up when the panel opened" };
+    return null;
+  }
+  let panelCheckedAt = 0;
+  function panelTick(force) {
+    const now = Date.now();
+    if (!force && now - panelCheckedAt < 400) return;
+    panelCheckedAt = now;
+    const { el, reasons } = findPanel();
+    panel.reasons = reasons;
+    if (el) {
+      if (!panel.el) { panel.seenAt = now; dlog("Space panel found:", reasons.join(", ")); }
+      if (state.room && !panel.joinedRoom) panel.joinedRoom = state.room;
+      panel.el = el; panel.at = now; panel.goneAt = 0;
+      const info = readPanel(el);
+      Object.assign(panel, info);
+      if (!state.room && !urlRoom()) {
+        const pick = pickRoom();
+        if (pick) joinRoom(pick.id, pick.why, panel.title);
+      } else if (state.room && !state.title && panel.title && !metas.has(state.room)) { state.title = panel.title; state.host = panel.hostHandle || state.host; render(); }
+      if (state.room && panel.listeners != null && panel.listeners !== panel.lastOcc && !state.connected && !(diag.own.frames > 0)) {
+        panel.lastOcc = panel.listeners; state.listeners = panel.listeners;
+        post("occupancy", { room: state.room, ts: now, listeners: panel.listeners, total: null });
+        render();
+      }
+      return;
+    }
+    if (!panel.el) return;
+    // the panel is gone: you left (or X swapped it out). Give X a moment to re-render before calling it ended.
+    if (!panel.goneAt) panel.goneAt = now;
+    const grace = panel.leaveClicked && now - panel.leaveClicked < 15000 ? 1200 : 8000;
+    if (now - panel.goneAt < grace) return;
+    if (minimizedDockPresent()) return;
+    const room = state.room;
+    panel.el = null; panel.goneAt = 0; panel.hrefRoom = null; panel.lastOcc = null; panel.leaveClicked = 0;
+    if (room && room === panel.joinedRoom && !urlRoom()) {
+      dlog("Space panel closed, ending", room);
+      ring(panel.ended, { room, t: new Date().toISOString() }, 5);
+      post("leave", { room });
+      if (ownChat.cfg) ownChat.stop("left the Space");
+      state.room = null; state.connected = false; state.title = null; state.host = null; state.listeners = null; panel.joinedRoom = null;
+    }
+    render();
+  }
+  // Minimising the panel leaves a small bar with the Space's title; that is not leaving.
+  function minimizedDockPresent() {
+    const want = norm(panel.title);
+    if (!want || want.length < 3 || !document.body) return false;
+    const els = document.body.querySelectorAll("div, span");
+    let k = 0;
+    for (const el of els) {
+      if (++k > 6000) break;
+      if (el.childElementCount > 2 || el.closest("article, [data-tappedin], nav, [data-testid=\"primaryColumn\"]")) continue;
+      if (norm(el.textContent) === want && visible(el)) return true;
+    }
+    return false;
+  }
+  function panelPresent() { panelTick(!!(panel.el && !panel.el.isConnected)); return !!panel.el && !panel.goneAt; }
+  function spaceDetected() {
+    return !!(state.connected || state.room || urlRoom() || panelPresent());
+  }
+  function detectInfo() {
+    panelTick(true);
+    const testids = new Set();
+    try { for (const el of document.querySelectorAll("[data-testid]")) { const t = el.getAttribute("data-testid"); if (/space|audio|dock|broadcast|live|listen|speak/i.test(t)) testids.add(t); if (testids.size >= 40) break; } } catch { /* ignore */ }
+    const leaveAreas = [];
+    try {
+      for (const b of document.querySelectorAll("button, [role=\"button\"]")) {
+        if (b.closest("[data-tappedin]") || !LEAVE_RE.test(labelOf(b))) continue;
+        let box = b; for (let i = 0; i < 6 && box.parentElement && box.parentElement !== document.body; i++) box = box.parentElement;
+        const labels = [...box.querySelectorAll("[aria-label], [role], [data-testid]")].slice(0, 60).map((e) => [e.tagName.toLowerCase(), e.getAttribute("role"), e.getAttribute("data-testid"), (e.getAttribute("aria-label") || "").slice(0, 60)].filter(Boolean).join(":"));
+        leaveAreas.push({ visible: visible(b), text: labelOf(b).slice(0, 30), labels: [...new Set(labels)].slice(0, 40) });
+        if (leaveAreas.length >= 3) break;
+      }
+    } catch { /* ignore */ }
+    const iframes = [];
+    try { for (const f of document.querySelectorAll("iframe")) iframes.push(shortUrl(f.getAttribute("src") || "about:blank")); } catch { /* ignore */ }
+    return {
+      panel: !!panel.el, reasons: panel.reasons, roomVia: panel.roomVia, title: panel.title, hostName: panel.hostName, hostHandle: panel.hostHandle,
+      listeners: panel.listeners, hrefRoom: panel.hrefRoom, ended: panel.ended,
+      candidates: [...candidates.values()].slice(-15).map((c) => ({ id: c.id, src: c.src, title: c.title, state: c.state, agoS: Math.round((Date.now() - c.t) / 1000) })),
+      testids: [...testids], leaveAreas, iframes: iframes.slice(0, 10),
+    };
+  }
+  // A click on the panel's Leave / End button: end the Space as soon as the panel goes away.
+  try {
+    document.addEventListener("click", (e) => {
+      try {
+        const b = e.target && e.target.closest && e.target.closest("button, [role=\"button\"]");
+        if (b && panel.el && panel.el.contains(b) && LEAVE_RE.test(labelOf(b))) { panel.leaveClicked = Date.now(); setTimeout(() => panelTick(true), 1500); }
+      } catch { /* ignore */ }
+    }, true);
+  } catch { /* ignore */ }
   function inSpaceContext() { return spaceDetected(); }
   function handleFromHref(href) {
     const m = /^(?:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com)?\/([A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/.exec(href || "");
@@ -1564,6 +1874,7 @@
 
   function checkSpace() {
     attachPanel();
+    try { panelTick(!!(panel.el && !panel.el.isConnected)); } catch (e) { dlog("panel tick error", e); }
     const now = spaceDetected();
     if (now !== lastSpaceSeen) {
       lastSpaceSeen = now;
@@ -1828,12 +2139,18 @@
     console.log("[TappedIn] debug " + (debug ? "ON: opened sockets, unparsed frames and DOM candidates are logged here" : "OFF"));
     render();
   }
+  function debugDump() {
+    let detect = null;
+    try { detect = detectInfo(); } catch (e) { detect = { error: String(e && e.message || e).slice(0, 120) }; }
+    return {
+      v: VERSION, url: location.origin + location.pathname, plan: state.plan.plan + "/" + state.plan.state, room: state.room, urlRoom: urlRoom(), connected: state.connected, space: spaceDetected(),
+      detect, knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, requests: diag.reqs, workers: diag.workers, rtc: diag.rtc, sse: diag.sse, clipboardLinks: diag.clip,
+      own: diag.own, poll: { via: diag.poll.via, http: diag.poll.http, keys: diag.poll.keys, total: diag.poll.total, kept: diag.poll.kept, rounds: diag.poll.rounds, lastError: diag.poll.lastError, status: diag.poll.status },
+      chatPass: diag.chat, unparsedFrames: diag.unparsed.slice(-10), domCandidates: diag.dom, samples: unresolvedSamples,
+    };
+  }
   function copyDebug() {
-    const text = JSON.stringify({
-      v: VERSION, plan: state.plan.plan + "/" + state.plan.state, room: state.room, urlRoom: urlRoom(), connected: state.connected, space: spaceDetected(),
-      knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, unparsedFrames: diag.unparsed,
-      domCandidates: diag.dom, samples: unresolvedSamples,
-    }, null, 1);
+    const text = JSON.stringify(debugDump(), null, 1);
     navigator.clipboard.writeText(text).then(() => alert("Debug info copied — paste it to whoever's helping you fix this."), () => prompt("Copy this:", text));
   }
 
@@ -1860,6 +2177,7 @@
     const extra = [];
     if (spaceDetected() && state.count) extra.push(state.count + " reaction" + (state.count === 1 ? "" : "s"));
     if (state.listeners != null) extra.push(state.listeners + " in the room");
+    if (panelPresent() && !state.room && !urlRoom()) extra.push("finding this Space's ID…");
     detailEl.textContent = extra.join(" · ");
     detailEl.style.display = extra.length ? "" : "none";
 
@@ -1869,7 +2187,8 @@
         h("span", { style: { marginLeft: "auto", display: "flex", flexShrink: "0", flexWrap: "wrap", justifyContent: "flex-end" } },
           spaceDetected() && !pill ? btn(isGrown() ? "shrink" : "grow", toggleGrow) : null,
           spaceDetected() || pos || size ? btn("reset", resetLayout) : null,
-          spaceDetected() ? btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }) : null)),
+          spaceDetected() ? btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }) : null,
+          !spaceDetected() || (panelPresent() && !state.room) ? btn("copy debug", copyDebug) : null)),
       statusEl,
       detailEl,
     ].filter(Boolean));
@@ -1951,11 +2270,11 @@
   }
 
   window.__hoodwatch = {
-    version: VERSION, debug: setDebug, diag,
+    version: VERSION, debug: setDebug, diag, dump: debugDump,
     _parse: parse, _parseAll: parseAll, _learn: learn, _ids: ids, _roster: roster, _state: state, _wholeEmoji: wholeEmoji,
     _setPlan: (p) => { setPlan(p); render(); }, _startGiveaway: startGiveaway, _plan: () => state.plan, _can: can, _normalizeEmoji: normalizeEmoji, _qualify: qualify, _graphemes: graphemes, _mergeEmojiKeys: mergeEmojiKeys, _baseEmoji: baseEmoji, _buildPost: buildPost, _postToJumbotron: postToJumbotron, _drawCard: drawCard, _countToward: countToward, _giveawayChoices: giveawayChoices, _givePool: givePool, _give: give, _namedPeople: namedPeople, _parseGiveHandles: parseGiveHandles, _drawFair: drawFair, SPACE_REACTIONS,
     _handleFrame: handleFrame, _onAccessChat: onAccessChat, _ownChat: ownChat, _takeHistory: takeHistory, _parseDeepAll: parseDeepAll, _onChatMessage: onChatMessage, _domProcess: domProcess, _urlRoom: urlRoom,
-    _spaceDetected: spaceDetected, _statusText: statusText, _attach: attachPanel, _checkSpace: checkSpace,
+    _spaceDetected: spaceDetected, _panel: panel, _panelTick: panelTick, _candidates: candidates, _findPanel: findPanel, _detectInfo: detectInfo, _statusText: statusText, _attach: attachPanel, _checkSpace: checkSpace,
     _applyPos: applyPos, _resetLayout: resetLayout, _sizeLimits: sizeLimits,
     _setPanelBox: (box) => {
       if (!box) { resetLayout(); return; }

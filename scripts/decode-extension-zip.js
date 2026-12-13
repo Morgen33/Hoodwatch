@@ -10,7 +10,7 @@ const { spawnSync } = require("node:child_process");
 const root = path.join(__dirname, "..");
 const srcDir = path.join(root, "extension-dist");
 const dest = path.join(root, "public", "tappedin-extension.zip");
-const EXPECTED_VERSION = "1.22.0";
+const EXPECTED_VERSION = "1.23.0";
 
 function fail(msg) {
   console.error(`decode-extension-zip: ${msg}`);
