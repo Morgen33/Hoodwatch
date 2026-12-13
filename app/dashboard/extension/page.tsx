@@ -69,7 +69,7 @@ export default async function ExtensionPage() {
 
       <ol className="space-y-3">
         <Step n={1} title="Download the extension">
-          <a className="btn btn-primary" href="/tappedin-extension.zip" download>Download Tapped In (v1.9.7)</a>
+          <a className="btn btn-primary" href="/tappedin-extension.zip" download>Download Tapped In (v1.22.0)</a>
           <p className="muted">Double-click the zip to unzip it, then move the <code>extension</code> folder somewhere it can stay, like Documents. Chrome loads it from there, so don&apos;t delete it.</p>
         </Step>
         <Step n={2} title="Load it in Chrome (Developer mode)">

@@ -16,3 +16,25 @@ document.getElementById("save").addEventListener("click", async () => {
   await chrome.storage.local.set({ hwKey: key });
   setStatus(res && res.ok ? "✓ Connected! Open a Space to start tracking." : "Saved, but couldn't reach Tapped In right now.", !!(res && res.ok));
 });
+
+// Which plan this key is on, and what the panel shows for it. Free sees live emoji counts only.
+const planEl = document.getElementById("plan");
+const SITE_PRICING = "https://tappedin.fun/#pricing";
+function showPlan(p) {
+  planEl.replaceChildren();
+  const line = (text, cls) => { const d = document.createElement("div"); if (cls) d.className = cls; d.textContent = text; planEl.append(d); return d; };
+  const link = (parent) => { const a = document.createElement("a"); a.href = SITE_PRICING; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "See plans"; parent.append(" ", a); };
+  if (!p) return;
+  const f = p.features || {};
+  const paid = f.feed && f.leaderboard && f.giveaway && f.post;
+  if (p.state === "nokey") { line("Plan: Free"); line("Save your key and we'll check your plan. Until then the panel shows live emoji counts only.", "note"); return; }
+  if (p.state === "badkey") { line("Plan: Free"); line("That key isn't recognized. Generate a new one on your dashboard.", "note"); return; }
+  if (p.state === "offline") { line("Plan: Free for now"); line("Couldn't reach Tapped In to check. Reactions still count and sync; the plan check retries every few minutes.", "note"); return; }
+  const name = p.plan === "pro" || p.plan === "host" ? "Tapped In" : "Free";
+  line("Plan: " + name + (p.state === "stale" ? " (last checked a while ago)" : ""));
+  if (paid) line("Everything is unlocked: who reacted, the leaderboard, giveaways and Post to Jumbotron.", "note");
+  else { const n = line("The panel shows live emoji counts. Unlock everything with Tapped In — $12/mo, 14 days free, or hold 1 HER ERA.", "note"); link(n); }
+}
+const refreshPlan = () => chrome.runtime.sendMessage({ hwPopup: "plan" }).then(showPlan).catch(() => {});
+refreshPlan();
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.hwKey) setTimeout(refreshPlan, 400); });
