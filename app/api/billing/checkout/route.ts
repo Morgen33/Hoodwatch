@@ -19,6 +19,9 @@ import { allow, clientIp } from "@/lib/ratelimit";
 // A 100%-off code must never need a card either way: a pre-applied free code always uses "if_required" with no trial,
 // and mode=code (the "Got a promo code?" link shown only when CARD_UP_FRONT is on) opens Checkout with "if_required" and
 // no trial, so a typed free code costs $0 and needs no card, while anything else is due today and needs a card.
+// mode=now ("Subscribe now — $12/month") opens the same Checkout with no trial, so the first month is paid today. Promo
+// codes still work there. If the person is already in a trial, mode=now opens a setup-mode Checkout to save a card, and
+// finishPayNow() ends the trial on that same subscription so the first month is charged once.
 // Accepts POST (the billing page's forms) and GET (so "Start free trial" can carry through X sign-in and land here).
 
 const PER_USER = { max: 8, windowSeconds: 60 * 60 };
@@ -30,7 +33,10 @@ async function start(req: Request, input: { promo: string; mode: string }) {
 
   const { supabase, user } = await getUser();
   if (!user) {
-    const next = `/api/billing/checkout${input.promo ? `?promo=${encodeURIComponent(input.promo)}` : ""}`;
+    const q = new URLSearchParams();
+    if (input.promo) q.set("promo", input.promo);
+    if (input.mode === "now") q.set("mode", "now");
+    const next = `/api/billing/checkout${q.toString() ? `?${q}` : ""}`;
     return NextResponse.redirect(`${origin}/?signin=1&next=${encodeURIComponent(next)}#pricing`, 303);
   }
 
@@ -39,11 +45,33 @@ async function start(req: Request, input: { promo: string; mode: string }) {
 
   const { data: sub } = await supabase
     .from("subscriptions")
-    .select("stripe_customer_id, stripe_subscription_id, status, comped")
+    .select("stripe_customer_id, stripe_subscription_id, status, comped, free_code")
     .eq("user_id", user.id)
     .maybeSingle();
 
+  const payNow = input.mode === "now";
   if (sub?.comped) return back("checkout=already");
+  // In a free trial and asking to pay now: collect a card in Stripe Checkout (setup mode) and turn this trial into a paid
+  // subscription. No second subscription is created, so nobody is billed twice.
+  if (payNow && sub?.stripe_subscription_id && sub.status === "trialing" && !sub.free_code) {
+    try {
+      const stripeCustomer = sub.stripe_customer_id;
+      if (!stripeCustomer) return back("checkout=error");
+      const session = await stripe.checkout.sessions.create({
+        mode: "setup",
+        customer: stripeCustomer,
+        client_reference_id: user.id,
+        currency: "usd",
+        metadata: { user_id: user.id, intent: "pay_now", subscription_id: sub.stripe_subscription_id },
+        success_url: `${origin}/dashboard/billing?checkout=paid&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
+      });
+      return NextResponse.redirect(session.url!, 303);
+    } catch (e) {
+      console.error("pay-now setup failed", e instanceof Error ? e.message : String(e));
+      return back("checkout=error");
+    }
+  }
   // Already paying or trialing: changes and cancellations happen in the customer portal.
   if (sub?.stripe_subscription_id && LIVE_STATUSES.includes(sub.status)) return back("checkout=already");
 
@@ -76,7 +104,7 @@ async function start(req: Request, input: { promo: string; mode: string }) {
     const codeMode = input.mode === "code";
     const free = !!preApplied?.free;
     // One free trial per person, and none when a free code covers it or when they came to type a code.
-    const useTrial = !sub?.stripe_subscription_id && !free && !codeMode;
+    const useTrial = !payNow && !sub?.stripe_subscription_id && !free && !codeMode;
     const collection: "if_required" | "always" = free || codeMode || !CARD_UP_FRONT ? "if_required" : "always";
 
     const session = await stripe.checkout.sessions.create({
@@ -95,7 +123,7 @@ async function start(req: Request, input: { promo: string; mode: string }) {
       },
       metadata: { user_id: user.id, plan: "pro" },
       integration_identifier: "tappedin-subscribe-qhvzmtra",
-      success_url: `${origin}/dashboard/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${origin}/dashboard/billing?checkout=${useTrial ? "success" : "paid"}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
     });
     return NextResponse.redirect(session.url!, 303);

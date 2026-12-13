@@ -4,7 +4,7 @@ import { getStripe } from "@/lib/billing/stripe";
 import { subscriptionDetails } from "@/lib/billing/sync";
 import { PRICE } from "@/lib/billing/plans";
 import { LocalTime } from "@/components/LocalTime";
-import { AddCardButton } from "./PlanButton";
+import { AddCardButton, SubscribeNowButton } from "./PlanButton";
 
 /**
  * "N days left in your free trial — add a card to keep everything", on the dashboard and billing page.
@@ -53,7 +53,11 @@ export async function TrialNotice({ e, showLink = false }: { e: Entitlement; sho
         <div className="text-sm muted mt-1">{body}</div>
       </div>
       <div className="flex flex-wrap gap-2 items-center">
-        <AddCardButton />
+        {trialing ? (
+          <SubscribeNowButton primary>Add a card / pay now — ${PRICE}/month</SubscribeNowButton>
+        ) : (
+          <AddCardButton>Add a card</AddCardButton>
+        )}
         {showLink && <Link className="btn" href="/dashboard/billing">Plan &amp; billing</Link>}
       </div>
     </div>

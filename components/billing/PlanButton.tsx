@@ -28,3 +28,17 @@ export function AddCardButton({ children = "Add a card", primary = true }: { chi
     </form>
   );
 }
+
+/**
+ * "Subscribe now — $12/month": Stripe Checkout for the same plan with no free trial, so it's paid today.
+ * For someone already in a trial, the checkout route turns that trial into a paid subscription instead of starting a second one.
+ */
+export function SubscribeNowButton({ children, promo, primary }: { children: ReactNode; promo?: string; primary?: boolean }) {
+  return (
+    <form action="/api/billing/checkout" method="post">
+      {promo && <input type="hidden" name="promo" value={promo} />}
+      <input type="hidden" name="mode" value="now" />
+      <button className={`btn ${primary ? "btn-primary" : "btn-outline"} w-full justify-center`}>{children}</button>
+    </form>
+  );
+}

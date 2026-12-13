@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
-import { PlanButton } from "./PlanButton";
+import { PlanButton, SubscribeNowButton } from "./PlanButton";
 
 /** On the dashboard for anyone on Free: what Free is, and the two ways to get everything. */
-export function FirstRunCard({ hasKey }: { hasKey: boolean }) {
+export function FirstRunCard({ hasKey, trialAvailable = true }: { hasKey: boolean; trialAvailable?: boolean }) {
   return (
     <section className="card space-y-4" style={{ borderColor: "color-mix(in srgb, var(--accent) 55%, transparent)" }}>
       <div>
@@ -17,8 +17,14 @@ export function FirstRunCard({ hasKey }: { hasKey: boolean }) {
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-xl p-4 space-y-3" style={{ background: "var(--panel-2)" }}>
           <div className="font-bold">Subscribe: ${PRICE}/month</div>
-          <p className="text-sm muted">{TRIAL_DAYS} days free, no card to start. Got a promo code? Add it at checkout.</p>
-          <PlanButton primary>Start {TRIAL_DAYS} days free</PlanButton>
+          <p className="text-sm muted">
+            {trialAvailable
+              ? `Try it free for ${TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now.`
+              : "Your free trial has been used, so this starts a paid month today."}{" "}
+            Got a promo code? Add it at checkout.
+          </p>
+          {trialAvailable && <PlanButton primary>Start {TRIAL_DAYS} days free</PlanButton>}
+          <SubscribeNowButton primary={!trialAvailable}>{trialAvailable ? "Or subscribe" : "Subscribe"} now — ${PRICE}/month</SubscribeNowButton>
         </div>
         <div className="rounded-xl p-4 space-y-3" style={{ background: "var(--panel-2)" }}>
           <div className="font-bold">Hold one HER ERA</div>

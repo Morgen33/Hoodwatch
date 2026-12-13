@@ -1,10 +1,10 @@
 import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
 import { getStripe } from "@/lib/billing/stripe";
-import { syncSubscription } from "@/lib/billing/sync";
+import { finishPayNow, syncSubscription } from "@/lib/billing/sync";
 import { CODE_MESSAGES, type CodeProblem } from "@/lib/billing/codes";
 import { FREE_FEATURES, FREE_SPACE_LIMIT, LIVE_STATUSES as LIVE, PAID_FEATURES, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
-import { PlanButton, PortalButton } from "@/components/billing/PlanButton";
+import { PlanButton, PortalButton, SubscribeNowButton } from "@/components/billing/PlanButton";
 import { ConnectExtension } from "@/components/billing/ConnectExtension";
 import { TrialNotice } from "@/components/billing/TrialNotice";
 import { LocalTime } from "@/components/LocalTime";
@@ -17,6 +17,7 @@ export const metadata = { title: "Plan & billing — Tapped In" };
 
 const NOTES: Record<string, string> = {
   success: "You're in. Everything is unlocked, and nothing has been charged.",
+  paid: "You're subscribed. Your first month is paid, and everything stays unlocked.",
   free: "You're in. Your promo code covers it, so there's nothing to pay.",
   code: "You're in. Your promo code covers it, so there's nothing to pay.",
   canceled: "No problem, nothing was charged. Your plan didn't change.",
@@ -39,18 +40,33 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
   const codeError = codeProblem && codeProblem in CODE_MESSAGES ? CODE_MESSAGES[codeProblem as CodeProblem] : null;
 
   // Coming back from Checkout: copy the new subscription over right away instead of waiting for the webhook.
-  if ((checkout === "success" || checkout === "free") && sessionId) {
+  if ((checkout === "success" || checkout === "free" || checkout === "paid") && sessionId) {
     const stripe = getStripe();
     const { user } = await getUser();
     if (stripe && user) {
       try {
         const s = await stripe.checkout.sessions.retrieve(sessionId);
-        if (s.client_reference_id === user.id && s.subscription) {
+        if (s.client_reference_id === user.id && s.mode === "subscription" && s.subscription) {
           await syncSubscription(stripe, typeof s.subscription === "string" ? s.subscription : s.subscription.id, user.id);
         }
       } catch (e) {
         console.error("post-checkout sync failed", e instanceof Error ? e.message : e);
       }
+    }
+  }
+
+  // Back from "Subscribe now" during a trial (a setup-mode Checkout): save the card and end the trial now (the webhook does
+  // the same; both are safe). A plain subscribe-now Checkout is a normal subscription and was synced above.
+  let payNowFailed = false;
+  if (checkout === "paid" && sessionId) {
+    const stripe = getStripe();
+    const { user } = await getUser();
+    if (stripe && user) {
+      const r = await finishPayNow(stripe, sessionId, user.id).catch((e) => {
+        console.error("pay-now finish failed", e instanceof Error ? e.message : e);
+        return { ok: false as const };
+      });
+      payNowFailed = !r.ok;
     }
   }
 
@@ -66,8 +82,11 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       ? supabase.from("profiles").select("ingest_token_hash, extension_seen_at").eq("id", user.id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
-  const note =
-    sp.card === "added"
+  const note = payNowFailed
+    ? "Stripe didn't finish saving that card. Nothing was charged. Try \"Pay now\" again in a minute."
+    : checkout === "paid"
+      ? NOTES.paid
+      : sp.card === "added"
       ? "Card added. Your plan carries on when the trial or code ends."
       : checkout
         ? NOTES[checkout]
@@ -80,18 +99,22 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
   const unlocked = e.billedPlan !== "free";
   const justUnlocked = unlocked && (checkout === "success" || checkout === "free" || checkout === "code");
   const holderOnly = !!e.holderAccess && !live && !e.comped;
+  // One free trial per person. Anyone who has had a Stripe subscription (even a finished trial) only sees "Subscribe now".
+  const trialAvailable = !e.subscriptionId;
 
   const why = e.comped ? (
-    "On the house. Everything is unlocked and there's nothing to pay."
+    "You have full access, on the house. There's nothing to pay."
+  ) : e.freeCode && live ? (
+    "You have full access. Your promo code covers it, so there's nothing to pay while it lasts."
   ) : holderOnly ? (
-    <>Free with your HER ERA, for as long as at least {HOLD_TO_UNLOCK} stays in your linked wallet. No card, nothing to cancel.</>
+    <>You have full access with your HER ERA, for as long as at least {HOLD_TO_UNLOCK} stays in your linked wallet. No card, nothing to cancel.</>
+  ) : e.holderAccess ? (
+    <>You have full access with your HER ERA, for as long as at least {HOLD_TO_UNLOCK} stays in your linked wallet.</>
   ) : e.status === "trialing" && e.trialEnd ? (
     <>
       Free trial until <LocalTime t={e.trialEnd} fmt="date" />.
       {e.cancelAtPeriodEnd ? " You've canceled, so it won't carry on after that." : ""}
     </>
-  ) : e.freeCode && live ? (
-    "Covered by your promo code. Nothing to pay while it lasts."
   ) : e.status === "active" && e.periodEnd ? (
     <>
       ${PRICE}/month. Renews <LocalTime t={e.periodEnd} fmt="date" />
@@ -130,7 +153,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
               Tapped In
               {e.holderAccess && <span className="pill pill-live ml-2 align-middle">HER ERA</span>}
               {e.comped && <span className="pill pill-live ml-2 align-middle">on the house</span>}
-              {e.status === "trialing" && !e.comped && <span className="pill ml-2 align-middle">trial</span>}
+              {e.status === "trialing" && !e.comped && !e.holderAccess && !e.freeCode && <span className="pill ml-2 align-middle">trial</span>}
             </div>
             {why && <div className="text-sm muted mt-1">{why}</div>}
           </div>
@@ -139,6 +162,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       )}
 
       {unlocked && <TrialNotice e={e} />}
+
 
       {!e.enforced && <div className="text-xs muted">Heads up: the paywall isn&apos;t switched on yet, so every feature is open for now.</div>}
 
@@ -157,14 +181,17 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
               <span className="font-display text-4xl">${PRICE}</span>
               <span className="muted">/month</span>
             </div>
-            <p className="text-sm mt-2">{TRIAL_SENTENCE}</p>
+            <p className="text-sm mt-2">
+              {trialAvailable ? TRIAL_SENTENCE : `$${PRICE}/month for everything. Your free trial has been used, so this starts a paid month today.`}
+            </p>
             {promo && (
               <p className="text-sm mt-3 rounded-xl px-3 py-2" style={{ background: "var(--panel-2)" }}>
                 Your promo code <b className="font-mono">{promo}</b> will be filled in at checkout.
               </p>
             )}
             <div className="mt-auto pt-5 space-y-2">
-              <PlanButton primary promo={promo}>Start {TRIAL_DAYS} days free</PlanButton>
+              {trialAvailable && <PlanButton primary promo={promo}>Start {TRIAL_DAYS} days free</PlanButton>}
+              <SubscribeNowButton promo={promo} primary={!trialAvailable}>Subscribe — ${PRICE}/month</SubscribeNowButton>
               <p className="text-xs muted text-center">Got a promo code? Add it at checkout.</p>
             </div>
           </div>

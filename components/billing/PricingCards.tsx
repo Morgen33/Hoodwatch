@@ -1,7 +1,8 @@
 import { SignInButton } from "@/components/SignInButton";
 import { FREE_FEATURES, PAID_FEATURES, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
 import { HOLD_TO_UNLOCK } from "@/lib/herera/config";
-import { PlanButton } from "./PlanButton";
+import { PlanButton, SubscribeNowButton } from "./PlanButton";
+import { getEntitlement } from "@/lib/billing/entitlements";
 
 type Props = {
   signedIn: boolean;
@@ -18,13 +19,21 @@ function Tick() {
 }
 
 /** Free next to the full plan, with every paid feature spelled out. Used on the landing page. */
-export function PricingCards({ signedIn, unlocked, promo }: Props) {
+export async function PricingCards({ signedIn, unlocked, promo }: Props) {
   const trialLabel = `Start ${TRIAL_DAYS} days free`;
+  // One free trial per person: if they've had a subscription before, the trial button would quietly open a paid checkout,
+  // so show only "Subscribe now" instead.
+  const trialAvailable = signedIn ? !(await getEntitlement()).subscriptionId : true;
   const startTrial = signedIn ? (
     <PlanButton primary promo={promo}>{trialLabel}</PlanButton>
   ) : (
     // Signing in carries straight on to Stripe Checkout, so this button really does start the trial.
     <SignInButton next={checkoutHref(promo)} label={`Sign in with X and start ${TRIAL_DAYS} days free`} />
+  );
+  const subscribeNow = signedIn ? (
+    <SubscribeNowButton promo={promo} primary={!trialAvailable}>{trialAvailable ? "Or subscribe" : "Subscribe"} now — ${PRICE}/month</SubscribeNowButton>
+  ) : (
+    <SignInButton next={`${checkoutHref(promo)}${promo ? "&" : "?"}mode=now`} label={`${trialAvailable ? "Or subscribe" : "Sign in with X and subscribe"} now — $${PRICE}/month`} primary={false} />
   );
 
   return (
@@ -78,7 +87,8 @@ export function PricingCards({ signedIn, unlocked, promo }: Props) {
             ))}
           </ul>
           <div className="mt-auto pt-6 space-y-3">
-            {!unlocked && startTrial}
+            {!unlocked && trialAvailable && startTrial}
+            {!unlocked && subscribeNow}
             <p className="text-xs muted text-center">
               Got a promo code? Add it at checkout. Or <a className="link" href="#mint">hold {HOLD_TO_UNLOCK} HER ERA</a> and all of this is free.
             </p>
