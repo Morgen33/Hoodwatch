@@ -130,3 +130,34 @@ export async function subscriptionDetails(stripe: Stripe, subscriptionId: string
   }
   return { hasCard: await hasPaymentMethod(stripe, sub), freeCodeEnds };
 }
+
+/**
+ * After a setup-mode Checkout ("Subscribe now" during a free trial): save the new card as the default and end the trial
+ * on the same subscription, so Stripe charges the first month today. Idempotent: if the trial already ended, it only
+ * makes sure the card is saved. Never creates a second subscription.
+ */
+export async function finishPayNow(stripe: Stripe, sessionId: string, userId: string) {
+  const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ["setup_intent"] });
+  // Not a pay-now setup session (e.g. a plain subscribe-now subscription checkout): nothing to do here.
+  if (session.mode !== "setup" || session.metadata?.intent !== "pay_now") return { ok: true as const, skipped: true as const };
+  if (session.status !== "complete") return { ok: false as const };
+  if (session.client_reference_id !== userId) return { ok: false as const };
+  const subId = session.metadata?.subscription_id;
+  const si = session.setup_intent;
+  const pm = si && typeof si !== "string" ? idOf(si.payment_method) : null;
+  if (!subId || !pm) return { ok: false as const };
+
+  let sub = await stripe.subscriptions.retrieve(subId);
+  if (idOf(sub.customer) !== idOf(session.customer)) return { ok: false as const };
+  const customerId = idOf(sub.customer)!;
+  await stripe.customers.update(customerId, { invoice_settings: { default_payment_method: pm } });
+  await stripe.subscriptions.update(subId, { default_payment_method: pm });
+  if (sub.status === "trialing") {
+    // A no-card trial is set to cancel itself if it ends without a payment method. The card is saved above, but switch the
+    // setting anyway so ending the trial always bills the first month rather than cancelling.
+    await stripe.subscriptions.update(subId, { trial_settings: { end_behavior: { missing_payment_method: "create_invoice" } } });
+    sub = await stripe.subscriptions.update(subId, { trial_end: "now", proration_behavior: "none" });
+  }
+  await syncSubscription(stripe, subId, userId).catch((e) => console.error("pay-now sync failed", e instanceof Error ? e.message : e));
+  return { ok: true as const, status: sub.status };
+}

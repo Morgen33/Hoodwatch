@@ -204,7 +204,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <div className="mt-6 grid gap-3 md:grid-cols-2 max-w-4xl">
             <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
               <div className="font-bold">1. Subscribe</div>
-              <p className="text-sm muted mt-1">${PRICE}/month. {TRIAL_DAYS} days free, no card to start. Got a promo code? Add it at checkout.</p>
+              <p className="text-sm muted mt-1">${PRICE}/month. Try it free for {TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now. Got a promo code? Add it at checkout.</p>
             </div>
             <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
               <div className="font-bold">2. Hold one HER ERA</div>

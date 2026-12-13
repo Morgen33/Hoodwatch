@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/billing/stripe";
-import { syncSubscription } from "@/lib/billing/sync";
+import { finishPayNow, syncSubscription } from "@/lib/billing/sync";
 
 // Stripe → Tapped In. Every event is signature-checked with STRIPE_WEBHOOK_SECRET before anything is trusted.
 // Events to send (Stripe Dashboard → Developers → Webhooks): checkout.session.completed,
@@ -27,6 +27,10 @@ export async function POST(req: Request) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded": {
         const s = event.data.object;
+        if (s.mode === "setup" && s.metadata?.intent === "pay_now" && s.client_reference_id) {
+          // "Subscribe now" during a free trial: card saved, end the trial on the same subscription.
+          await finishPayNow(stripe, s.id, s.client_reference_id);
+        }
         if (s.mode === "subscription" && s.subscription) {
           const subId = typeof s.subscription === "string" ? s.subscription : s.subscription.id;
           await syncSubscription(stripe, subId, s.client_reference_id);

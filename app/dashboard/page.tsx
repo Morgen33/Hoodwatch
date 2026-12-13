@@ -79,7 +79,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         {empty.length > 0 && <RemoveEmptyButton count={empty.length} action={removeEmpty} />}
       </div>
 
-      {ent.billedPlan === "free" && ent.enforced && <FirstRunCard hasKey={hasKey} />}
+      {ent.billedPlan === "free" && ent.enforced && <FirstRunCard hasKey={hasKey} trialAvailable={!ent.subscriptionId} />}
       {ent.billedPlan !== "free" && <TrialNotice e={ent} showLink />}
 
       {removed != null && !cleanupError && (

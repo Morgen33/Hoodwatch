@@ -20,7 +20,7 @@ export const CARD_UP_FRONT = false;
 /** The one sentence about the trial, used everywhere so it never disagrees with itself. */
 export const TRIAL_SENTENCE = CARD_UP_FRONT
   ? `${TRIAL_DAYS} days free, then $${PRICE}/month. Cancel before day ${TRIAL_DAYS} and you pay nothing.`
-  : `${TRIAL_DAYS} days free, no card to start. Add a card before day ${TRIAL_DAYS} to keep it ($${PRICE}/month), or it drops back to Free. Nothing is ever charged without a card.`;
+  : `Try it free for ${TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now. If the trial ends without a card, you go back to Free and nothing is charged.`;
 
 /** What Free gets, in plain words. Kept here so the landing page, billing page and extension page say the same thing. */
 export const FREE_FEATURES = [
