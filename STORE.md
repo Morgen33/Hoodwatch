@@ -1,6 +1,6 @@
 # Tapped In — Chrome Web Store listing
 
-Prepared Dec 15, 2026 for extension v1.25.4. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
+Prepared Dec 15, 2026 for extension v1.26.0. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
 
 ## Store listing
 
@@ -30,7 +30,7 @@ How it works:
 2. Click the Tapped In icon in Chrome's toolbar, paste the key and press Save key.
 3. Open a Space on x.com. The panel appears and starts counting.
 
-What it reads and what it doesn't: the extension only runs on x.com and twitter.com, and only reads what X already shows everyone in the Space: reactions, who sent them, the Space's title and host, and listener counts. It never posts, reacts or sends anything into a Space for you. It doesn't read your DMs, timeline or passwords. Without a key, nothing leaves your browser. Full details: https://tappedin.fun/privacy
+What it reads and what it doesn't: the extension only runs on x.com, and only reads what X already shows everyone in the Space: reactions, who sent them, the Space's title and host, and listener counts. It never posts, reacts or sends anything into a Space for you. It doesn't read your DMs, timeline or passwords. Without a key, nothing leaves your browser. Full details: https://tappedin.fun/privacy
 
 Tapped In is not affiliated with X Corp.
 
@@ -57,10 +57,10 @@ Tapped In's database endpoint. The extension's background service worker sends t
 **Host permission: https://\*.pscp.tv/\***
 X's own Spaces chat servers. On x.com the Space's reactions travel over a chat connection that X's page sometimes doesn't expose to the extension. When that happens the extension's background opens the same read-only connection, using the chat access X already issued to the signed-in user, and requests chat history. It only listens; it sends no messages. The access code stays in memory and is never sent to Tapped In.
 
-**Content script on https://x.com/\* and https://twitter.com/\* (hook.js, runs in the page's own context at document_start)**
+**Content script on https://x.com/\* (hook.js, runs in the page's own context at document_start)**
 This is where the reading happens. It has to run in the page's context and early, because X's Space reactions arrive through the page's own network connections and the extension has to watch them (read-only) before X's code starts them. It also draws the on-page panel. It reads nothing outside Spaces and sends nothing to X.
 
-**Content script on https://x.com/\* and https://twitter.com/\* (bridge.js, isolated world)**
+**Content script on https://x.com/\* (bridge.js, isolated world)**
 Relays messages between the page script and the background service worker, which is the only part that talks to Tapped In.
 
 (The manifest has no "tabs", "cookies", "clipboardRead", "webRequest", "scripting" or "<all_urls>" permissions.)
@@ -77,7 +77,7 @@ Relays messages between the page script and the background service worker, which
 
 **Does the extension collect or use any of these? Tick:**
 - ☑ **Personally identifiable information** — X handles, display names, profile picture links and X user IDs of the people in a Space (reactors, speakers, listeners X lists) and of the host.
-- ☑ **Authentication information** — the user's Tapped In key (stored locally, sent to Tapped In to authorise syncing).
+- ☑ **Authentication information** — the user's Tapped In key (stored locally, sent to Tapped In to authorise syncing) and the X Space chat access code X already issued to the signed-in user (held in memory only, used only to listen to X's pscp.tv chat servers, never stored, never sent to Tapped In).
 - ☑ **Website content** — reaction emoji, Space titles/IDs and listener counts read from the x.com page.
 
 **Leave unticked:** Health information; Financial and payment information (payments happen on tappedin.fun through Stripe, not in the extension); Personal communications (the extension reads reactions only, not chat message text); Location; Web history; User activity (it doesn't record the user's own clicks, scrolling or typing).
@@ -95,3 +95,12 @@ Judgement call: the extension does watch X's network traffic inside x.com to rea
 - **Probably droppable:** the Supabase host permission. Supabase answers cross-origin preflight requests with `access-control-allow-origin: *` and allows the headers we send (I checked with a test request), and the plan check to tappedin.fun already works without any host permission. It needs a real-browser test before removing, so I left it in.
 - **Droppable:** `twitter.com` in the content script matches (X redirects to x.com). Fewer hosts looks better to reviewers. Not changed.
 - **Listing mismatches to avoid:** don't claim "no data leaves your browser" (it does, when a key is saved), and keep the "not affiliated with X Corp." line.
+
+
+## v1.26.0 changes for review (Dec 15, 2026)
+- **Content scripts:** the twitter.com match was removed (X redirects to x.com). hook.js and bridge.js now run on https://x.com/* only. A new, small connect.js runs only on https://tappedin.fun/dashboard/*; it lets the Tapped In dashboard hand a new key to the extension (no copy and paste). It accepts the key only from tappedin.fun and only in the exact format hw_ plus 48 hex characters, and reads nothing from the page.
+- **storage permission:** now also used with chrome.storage.session to keep reactions that haven't reached Tapped In yet if the browser stops the extension's background worker. Session storage is cleared when the browser closes.
+- **Error notes:** on a sync or worker error the background sends a short note (error text, extension version, the user's key) to Tapped In's own database endpoint, at most one per kind every 10 minutes. No Space content.
+- **Update notice:** the plan check returns the newest version number; the popup shows "Update available" for unpacked installs. No code is downloaded.
+- **Authentication information (Privacy practices tab):** tick it for two things: (1) the user's Tapped In key; (2) the X Space chat access code that X already issued to the signed-in user, which is held in memory only, used only to listen to X's pscp.tv chat servers, never stored and never sent to Tapped In.
+- Remote code: none. Still no tabs, cookies, webRequest, scripting or <all_urls> permission.

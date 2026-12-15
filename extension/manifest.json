@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tapped In",
-  "version": "1.25.4",
+  "version": "1.26.0",
   "description": "See who's reacting in your X Spaces. Syncs reactions to your Tapped In dashboard.",
   "permissions": [
     "storage"
@@ -30,8 +30,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://x.com/*",
-        "https://twitter.com/*"
+        "https://x.com/*"
       ],
       "js": [
         "hook.js"
@@ -41,13 +40,21 @@
     },
     {
       "matches": [
-        "https://x.com/*",
-        "https://twitter.com/*"
+        "https://x.com/*"
       ],
       "js": [
         "bridge.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://tappedin.fun/dashboard/*"
+      ],
+      "js": [
+        "connect.js"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

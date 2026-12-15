@@ -64,6 +64,19 @@ export default function Privacy() {
           sending the key and the extension&apos;s version number. The last answer is kept in the extension so a short outage doesn&apos;t lock you out mid-Space.
         </li>
         <li>
+          <b>Update notice.</b> The plan check also tells the extension the newest version number, so it can say when an update is out. Nothing else comes back with it.
+        </li>
+        <li>
+          <b>Error notes.</b> If syncing or the extension itself breaks, it can send a short note to Tapped In: the error text (up to 400 characters), the
+          extension version and your key (so we know whose setup is affected). No Space content, handles or reactions are in it. At most one note per kind of error every 10 minutes, kept 30 days.
+        </li>
+        <li>
+          <b>Handing over your key.</b> On tappedin.fun/dashboard pages the extension can receive a newly made key from the page, so you don&apos;t have to copy it. It accepts it only from tappedin.fun and only in the exact key format.
+        </li>
+        <li>
+          <b>Unsent reactions.</b> If Tapped In can&apos;t be reached, reactions waiting to be sent are held in the browser&apos;s session storage until they go through or you close the browser. They are not kept after that.
+        </li>
+        <li>
           <b>X&apos;s Space chat.</b> To read reactions, the extension listens to X&apos;s own Space chat servers (pscp.tv) using the
           chat access X has already issued to your signed-in browser for that Space. That access code is held in memory while you are
           in the Space. It is not saved, and it is never sent to Tapped In. The extension only listens; it doesn&apos;t send chat messages.
@@ -141,7 +154,7 @@ export default function Privacy() {
       <h2 className="text-lg font-bold pt-2">How long we keep it</h2>
       <p>
         There is no automatic expiry yet. Space data stays in the host&apos;s account until it&apos;s deleted. Hosts can remove empty Spaces
-        from their dashboard and export their data; anything else, or deleting the whole account, is by email request. When an account
+        from their dashboard and export their data; anything else, or deleting the whole account, is by email request. We carry out a deletion request within 30 days of confirming it comes from the account owner. When an account
         is deleted, its Spaces, reactions, listener counts and participant lists go with it. Billing records may be kept as long as
         we need them for accounting, and Stripe keeps its own records under its policy. Making a new key on your dashboard switches the old
         one off, and uninstalling the extension removes the key stored in your browser.

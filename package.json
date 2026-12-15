@@ -10,7 +10,10 @@
     "start": "next start",
     "lint": "eslint",
     "decode-extension-zip": "node scripts/decode-extension-zip.js",
-    "zip-extension": "node scripts/guard-zip-extension.js"
+    "zip-extension": "node scripts/guard-zip-extension.js",
+    "test": "node --test test/*.test.mjs && node extension/test/v126.test.js",
+    "test:extension": "for f in extension/test/*.js; do node $f || exit 1; done",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -29,6 +32,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.5.0",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

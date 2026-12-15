@@ -8,7 +8,7 @@ const FLUSH_MS = 4000;
 // If Tapped In can't be reached we keep the last good answer for a few hours (so a hiccup mid-Space doesn't lock a paying host out),
 // then fall back to Free. No key, or a key we can't confirm, is Free. Counting and syncing never depend on the plan.
 const PLAN_URL = "https://tappedin.fun/api/extension/plan";
-const EXT_VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch { return "1.25.4"; } })();
+const EXT_VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch { return "1.26.0"; } })();
 const PLAN_FRESH_MS = 5 * 60 * 1000;
 const PLAN_GRACE_MS = 6 * 60 * 60 * 1000;
 const FREE_PLAN = { plan: "free", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/#pricing" };
@@ -41,7 +41,7 @@ async function getPlan(force) {
 }
 
 async function broadcastPlan(plan) {
-  const tabs = await chrome.tabs.query({ url: ["https://x.com/*", "https://twitter.com/*"] }).catch(() => []);
+  const tabs = await chrome.tabs.query({ url: ["https://x.com/*"] }).catch(() => []);
   for (const t of tabs) chrome.tabs.sendMessage(t.id, { hw: true, type: "plan", plan }).catch(() => {});
 }
 
@@ -91,7 +91,7 @@ function chatConnect(tabId, c) {
     c.codes = (c.codes || []).concat(e.code + (e.reason ? ":" + String(e.reason).slice(0, 60) : "")).slice(-6);
     chatStatus(tabId, "closed " + e.code);
     if (c.tries < 2) { const wait = 2000 * Math.pow(2, c.tries++); c.timer = setTimeout(() => chatConnect(tabId, c), wait); }
-    else chatStatus(tabId, "gave up (close codes: " + c.codes.join(", ") + ")");
+    else { chatStatus(tabId, "gave up (close codes: " + c.codes.join(", ") + ")"); reportError("chat_gave_up", "close codes: " + c.codes.join(", ")); }
   };
 }
 
@@ -126,17 +126,84 @@ if (chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((tab
   }
 });
 
-// room -> { title, reactions: [], occupancy: [], ended: false, tabId }
+// room -> { title, reactions: [], occupancy: [], ended: false, tabs, inflight }
 const buffers = new Map();
 let timer = null;
 
 function buf(room) {
-  if (!buffers.has(room)) buffers.set(room, { title: null, reactions: [], occupancy: [], names: new Map(), participants: new Map(), ended: false, tabs: new Set(), beat: false });
+  if (!buffers.has(room)) buffers.set(room, { title: null, reactions: [], occupancy: [], names: new Map(), participants: new Map(), ended: false, tabs: new Set(), beat: false, inflight: null });
   return buffers.get(room);
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg && msg.hw && msg.type === "plan?") { getPlan(!!msg.force).then(reply); return true; }
+// ---------- survive the service worker being stopped (v1.26) ----------
+// Chrome stops an idle extension worker after about 30 seconds and a restart empties its memory. Whatever hasn't reached Tapped In
+// yet (unsent reactions and the batch being retried) is copied to chrome.storage.session, which lives as long as the browser session,
+// and read back when the worker starts again.
+const BUF_KEY = "hwBuf";
+const MAX_QUEUED = 20000;
+let persistTimer = null;
+function serialize() {
+  const out = {};
+  for (const [room, b] of buffers) {
+    if (!b.joined) continue;
+    out[room] = {
+      title: b.title, reactions: b.reactions, occupancy: b.occupancy, names: [...b.names.values()], participants: [...b.participants.values()],
+      ended: b.ended, beat: b.beat, tabs: [...b.tabs], meta: b.meta || null, metaDirty: !!b.metaDirty, dirty: !!b.dirty, lastOcc: b.lastOcc || null, inflight: b.inflight || null,
+    };
+  }
+  return out;
+}
+function persist() {
+  if (!chrome.storage || !chrome.storage.session) return;
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => { chrome.storage.session.set({ [BUF_KEY]: serialize() }).catch(() => {}); }, 700);
+}
+let restoreDone = !(chrome.storage && chrome.storage.session);
+const restored = (async () => {
+  try {
+    if (!chrome.storage || !chrome.storage.session) return;
+    const saved = (await chrome.storage.session.get(BUF_KEY))[BUF_KEY];
+    if (!saved) return;
+    for (const [room, s] of Object.entries(saved)) {
+      if (buffers.has(room) || !s) continue;
+      const b = buf(room);
+      b.joined = true;
+      b.title = s.title || null; b.ended = !!s.ended; b.beat = !!s.beat; b.meta = s.meta || undefined; b.metaDirty = !!s.metaDirty; b.dirty = !!s.dirty;
+      b.lastOcc = s.lastOcc || undefined; b.inflight = s.inflight || null;
+      b.reactions = Array.isArray(s.reactions) ? s.reactions : [];
+      b.occupancy = Array.isArray(s.occupancy) ? s.occupancy : [];
+      b.names = new Map((s.names || []).map((n) => [n.userId, n]));
+      b.participants = new Map((s.participants || []).map((p) => [p.key, p]));
+      b.tabs = new Set(s.tabs || []);
+    }
+    if (buffers.size) schedule();
+  } catch { /* nothing saved, or storage unavailable */ }
+})().finally(() => { restoreDone = true; });
+
+// ---------- error reports (v1.26) ----------
+// A short note to Tapped In when syncing or the worker itself breaks, so problems show up on the admin page instead of staying silent.
+// At most one report per kind every 10 minutes, nothing but the error text and extension version is sent, and only with a saved key.
+const lastReport = {};
+async function reportError(kind, message) {
+  try {
+    const now = Date.now();
+    if (now - (lastReport[kind] || 0) < 10 * 60 * 1000) return;
+    lastReport[kind] = now;
+    const { hwKey } = await chrome.storage.local.get("hwKey");
+    if (!hwKey) return;
+    await fetch(SUPABASE_URL + "/rest/v1/rpc/report_extension_error", {
+      method: "POST",
+      headers: { "content-type": "application/json", apikey: SUPABASE_KEY, authorization: "Bearer " + SUPABASE_KEY },
+      body: JSON.stringify({ p_token: hwKey, p_kind: kind, p_message: String(message || "").slice(0, 400), p_ext: EXT_VERSION }),
+    });
+  } catch { /* reporting must never cause an error of its own */ }
+}
+if (typeof self !== "undefined" && self.addEventListener) {
+  self.addEventListener("unhandledrejection", (e) => { reportError("unhandledrejection", e && e.reason && (e.reason.message || e.reason)); });
+  self.addEventListener("error", (e) => { reportError("worker_error", e && e.message); });
+}
+
+function handleMessage(msg, sender) {
   if (!msg || !msg.hw || !msg.data || !msg.data.room) return;
   if (msg.type === "chatpoll") { if (sender.tab && sender.frameId === 0) chatPoll(sender.tab.id, msg.data); return; }
   if (msg.type === "chatopen" || msg.type === "chatclose") {
@@ -147,7 +214,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.tab) b.tabs.add(sender.tab.id);
   const { room: _room, ...d } = msg.data;
   if (msg.type === "join") { b.joined = true; b.title = d.title || b.title; b.ended = false; b.dirty = true; }
-  if (msg.type === "reaction") { b.joined = true; b.reactions.push(d); }
+  if (msg.type === "reaction") { b.joined = true; b.reactions.push(d); if (b.reactions.length > MAX_QUEUED) b.reactions.splice(0, b.reactions.length - MAX_QUEUED); }
   if (msg.type === "heartbeat") { b.beat = true; schedule(); } // keeps last activity fresh while you are in the Space
   if (msg.type === "occupancy") {
     b.joined = true;
@@ -169,65 +236,83 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "names" && Array.isArray(d.names)) for (const n of d.names.slice(0, 2000)) b.names.set(n.userId, n);
   schedule();
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.hw && msg.type === "plan?") { getPlan(!!msg.force).then(reply); return true; }
+  if (restoreDone) handleMessage(msg, sender);
+  else restored.then(() => handleMessage(msg, sender));
 });
 
 function schedule() {
   if (!timer) timer = setTimeout(flush, FLUSH_MS);
+  persist();
 }
 
 function tell(tabs, status) {
   for (const id of tabs) chrome.tabs.sendMessage(id, { hw: true, type: "sync", status }).catch(() => {});
 }
 
+const newBatchId = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+
 async function flush() {
   timer = null;
+  await restored;
   const { hwKey } = await chrome.storage.local.get("hwKey");
   for (const [room, b] of buffers) {
-    const hasWork = b.reactions.length || b.occupancy.length || b.names.size || b.ended || b.dirty || b.metaDirty || b.participants.size || b.beat;
+    const hasWork = b.inflight || b.reactions.length || b.occupancy.length || b.names.size || b.ended || b.dirty || b.metaDirty || b.participants.size || b.beat;
     if (!hasWork) continue;
     // only Spaces you actually joined get a row; stray meta/names for other Spaces are dropped
     if (!b.joined) continue;
     if (!hwKey) { tell(b.tabs, "nokey"); continue; }
 
-    const reactions = b.reactions.splice(0, 1000);
-    const occupancy = b.occupancy.splice(0, 200);
-    const names = [...b.names.values()].slice(0, 2000);
-    for (const n of names) b.names.delete(n.userId);
-    const ended = b.ended;
+    // A batch that failed is re-sent exactly as it was, with the same id, so the server can tell it has seen it and never counts it twice.
+    if (!b.inflight) {
+      const names = [...b.names.values()].slice(0, 2000);
+      for (const n of names) b.names.delete(n.userId);
+      b.inflight = {
+        id: newBatchId(), reactions: b.reactions.splice(0, 1000), occupancy: b.occupancy.splice(0, 200), names,
+        ended: b.ended, title: b.title, meta: b.metaDirty ? b.meta : null, tries: 0,
+      };
+      persist();
+    }
+    const batch = b.inflight;
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/ingest_events`, {
         method: "POST",
         headers: { "content-type": "application/json", apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` },
         body: JSON.stringify({
-          p_token: hwKey, p_space_id: room, p_title: b.title,
-          p_reactions: reactions, p_occupancy: occupancy, p_ended: ended, p_names: names, p_meta: b.metaDirty ? b.meta : null,
+          p_token: hwKey, p_space_id: room, p_title: batch.title,
+          p_reactions: batch.reactions, p_occupancy: batch.occupancy, p_ended: batch.ended, p_names: batch.names, p_meta: batch.meta, p_batch: batch.id,
         }),
       });
       if (res.ok) {
+        b.inflight = null;
         b.beat = false;
         b.dirty = false;
-        b.metaDirty = false;
-        if (occupancy.length) b.lastOcc = occupancy[occupancy.length - 1];
+        if (batch.meta && b.meta === batch.meta) b.metaDirty = false;
+        if (batch.occupancy.length) b.lastOcc = batch.occupancy[batch.occupancy.length - 1];
         await sendParticipants(hwKey, room, b);
-        if (ended) { tell(b.tabs, "ok"); buffers.delete(room); continue; }
         tell(b.tabs, "ok");
+        if (batch.ended) { buffers.delete(room); persist(); continue; }
+        persist();
       } else {
         const text = await res.text();
-        if (/invalid token|bad token/.test(text)) {
-          tell(b.tabs, "badkey"); b.reactions.unshift(...reactions); b.occupancy.unshift(...occupancy);
-          for (const n of names) b.names.set(n.userId, n);
-          continue;
-        }
+        if (/invalid token|bad token/.test(text)) { tell(b.tabs, "badkey"); continue; } // keep the batch for when the key is fixed
+        if (/account disabled/.test(text)) { tell(b.tabs, "error"); continue; }
+        if (/rate limited/.test(text)) { tell(b.tabs, "error"); schedule(); continue; }
+        batch.tries++;
+        if (batch.tries >= 12) { // the server keeps refusing this exact batch: drop it so it can't block everything behind it
+          reportError("batch_dropped", text.slice(0, 200));
+          b.inflight = null;
+          persist();
+        } else reportError("ingest_http_" + res.status, text.slice(0, 200));
         throw new Error(text);
       }
     } catch {
-      // put them back and retry next round
-      b.reactions.unshift(...reactions);
-      b.occupancy.unshift(...occupancy);
-      for (const n of names) if (!b.names.has(n.userId)) b.names.set(n.userId, n);
-      tell(b.tabs, "error");
+      tell(b.tabs, "error"); // network trouble or a server error: the batch stays queued and is retried on the next round
     }
-    if (b.reactions.length || b.occupancy.length || b.names.size || b.participants.size) schedule();
+    if (b.inflight || b.reactions.length || b.occupancy.length || b.names.size || b.participants.size) schedule();
   }
 }
 
@@ -251,9 +336,30 @@ async function sendParticipants(hwKey, room, b) {
       b.participants.clear();
       return;
     }
-    if (/invalid token|bad token|token not recognized/i.test(text)) { b.participants.clear(); return; }
+    if (/invalid token|bad token|token not recognized|account disabled|rate limited/i.test(text)) { b.participants.clear(); return; }
   } catch { /* network: keep and retry next flush */ }
 }
+
+// Auto-connect (v1.26): the Tapped In dashboard hands over a freshly made key through connect.js, so nothing has to be copied.
+// Only messages from tappedin.fun's own pages are accepted, and the key must match the exact key format.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !msg.hwConnect) return;
+  const okOrigin = sender && (sender.origin === "https://tappedin.fun" || String(sender.url || "").startsWith("https://tappedin.fun/"));
+  if (!okOrigin || typeof msg.key !== "string" || !/^hw_[0-9a-f]{48}$/.test(msg.key)) { reply({ ok: false, invalid: true }); return; }
+  fetch(`${SUPABASE_URL}/rest/v1/rpc/ingest_events`, {
+    method: "POST",
+    headers: { "content-type": "application/json", apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` },
+    body: JSON.stringify({ p_token: msg.key, p_space_id: "!" }),
+  })
+    .then((r) => r.text())
+    .then(async (t) => {
+      if (/invalid token|bad token/.test(t)) return reply({ ok: false, invalid: true });
+      await chrome.storage.local.set({ hwKey: msg.key });
+      reply({ ok: true });
+    })
+    .catch(() => reply({ ok: false }));
+  return true;
+});
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.hwPopup === "plan") { getPlan(true).then(reply); return true; }
