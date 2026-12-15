@@ -38,11 +38,13 @@ export function PublicLeaderboard({ rows }: { rows: Row[] }) {
               <span className="font-semibold">{u.display_name || u.username}</span>{" "}
               <span className="muted text-sm">@{u.username}</span>
             </a>
-            <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2.5 gap-y-1">
-              <span className="font-extrabold tabular-nums">{nf.format(u.total)}</span>
+            <span className="whitespace-nowrap">
+              <span className="muted">· </span><span className="font-extrabold tabular-nums">{nf.format(u.total)}</span> total
+            </span>
+            <span className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-1 pl-10">
               {Object.entries(u.emojis).sort((a, b) => b[1] - a[1]).map(([e, n]) => (
                 <span key={e} className="whitespace-nowrap">
-                  <span className="emoji">{e}</span><span className="text-xs muted ml-0.5 tabular-nums">{nf.format(n)}</span>
+                  <span className="emoji">{e}</span> <span className="text-xs muted tabular-nums">{nf.format(n)}</span>
                 </span>
               ))}
             </span>
