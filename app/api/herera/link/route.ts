@@ -4,12 +4,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { signatureValid } from "@/lib/herera/chain";
 import { LINK_MESSAGE_TTL_MS, isTeamWallet, linkMessage } from "@/lib/herera/config";
 import { HerEraError, refreshHolder } from "@/lib/herera/holder";
+import { allow } from "@/lib/ratelimit";
 
 // Links a wallet to the signed-in host after checking they signed our message with it. No transaction, no gas.
 // One wallet per account, and one account per wallet.
 export async function POST(req: Request) {
   const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  if (!(await allow(`herera-link:${user.id}`, 12, 3600))) return NextResponse.json({ error: "Too many tries. Wait a bit and try again." }, { status: 429 });
   const body = await req.json().catch(() => ({}));
   const address = String(body.address ?? "").trim().toLowerCase();
   const signature = String(body.signature ?? "").trim();

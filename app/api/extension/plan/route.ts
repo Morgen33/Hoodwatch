@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadEntitlement, paywallEnforced } from "@/lib/billing/entitlements";
 import { extensionFeatures, type Plan } from "@/lib/billing/plans";
+import { allow, clientIp } from "@/lib/ratelimit";
+import { EXTENSION_VERSION } from "@/lib/extension";
 
 // The Chrome extension asks this on load and every few minutes: "what does this key's owner get?"
 // Free hosts only see live emoji counts in the extension; the one paid plan (sent as "pro", which every extension
@@ -31,7 +33,7 @@ const CORS = {
 
 function reply(site: string, plan: Plan, extra: Record<string, unknown> = {}, status = 200) {
   return NextResponse.json(
-    { plan, features: extensionFeatures(plan), upgradeUrl: `${site}/#pricing`, checkedAt: Date.now(), ...extra },
+    { plan, features: extensionFeatures(plan), upgradeUrl: `${site}/#pricing`, checkedAt: Date.now(), latest: EXTENSION_VERSION, updateUrl: `${SITE}/dashboard/extension`, ...extra },
     { status, headers: CORS },
   );
 }
@@ -53,6 +55,8 @@ export async function POST(req: Request) {
     /* not JSON: treated as no key */
   }
   const site = acceptsNewSite(ext) ? SITE : OLD_SITE;
+  // A brake on hammering, per caller address (a few tabs poll every 5 minutes, so this is far above normal use).
+  if (!(await allow(`plan:ip:${clientIp(req)}`, 600, 600))) return reply(site, "free", { rateLimited: true }, 429);
   if (!paywallEnforced()) return reply(site, "pro", { enforced: false, keyValid: null });
   // No key, or one that can't be ours: they're on the free view.
   if (!/^hw_[0-9a-f]{48}$/.test(key)) return reply(site, "free", { enforced: true, keyValid: false });
@@ -74,5 +78,5 @@ export async function POST(req: Request) {
     .then(() => null, () => null);
 
   const ent = await loadEntitlement(db, profile.id as string);
-  return reply(site, ent.plan, { enforced: ent.enforced, keyValid: true, billedPlan: ent.billedPlan, comped: ent.comped, holder: !!ent.holderAccess });
+  return reply(site, ent.plan, { disabled: ent.disabled, enforced: ent.enforced, keyValid: true, billedPlan: ent.billedPlan, comped: ent.comped, holder: !!ent.holderAccess });
 }

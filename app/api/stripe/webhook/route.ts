@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/billing/stripe";
 import { finishPayNow, syncSubscription } from "@/lib/billing/sync";
+import { logEvent } from "@/lib/log";
 
 // Stripe → Tapped In. Every event is signature-checked with STRIPE_WEBHOOK_SECRET before anything is trusted.
 // Events to send (Stripe Dashboard → Developers → Webhooks): checkout.session.completed,
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   try {
     event = stripe.webhooks.constructEvent(await req.text(), signature, secret);
   } catch (e) {
-    console.error("webhook signature failed", e instanceof Error ? e.message : e);
+    void logEvent("webhook_bad_signature", { message: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200) });
     return new Response("Bad signature", { status: 400 });
   }
 
@@ -57,7 +58,7 @@ export async function POST(req: Request) {
     }
   } catch (e) {
     // 500 makes Stripe retry later (e.g. the database was briefly unreachable).
-    console.error("webhook handling failed", event.type, e instanceof Error ? e.message : e);
+    await logEvent("webhook_failed", { type: event.type, id: event.id, message: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300) });
     return new Response("Handler error", { status: 500 });
   }
   return Response.json({ received: true });

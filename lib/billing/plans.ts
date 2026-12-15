@@ -99,7 +99,7 @@ export function planAllows(plan: Plan, feature: Feature) {
 export const PLAN_NAME: Record<Plan, string> = { free: "Free", host: "Tapped In", pro: "Tapped In" };
 
 /** Stripe statuses that still get the paid features. past_due keeps access while Stripe retries the card. */
-export const LIVE_STATUSES = ["trialing", "active", "past_due"];
+export { LIVE_STATUSES } from "./access";
 
 /** What the Chrome extension unlocks. Free sees the live emoji counts only; everything else needs a plan. */
 export type ExtensionFeature = "feed" | "leaderboard" | "giveaway" | "post";

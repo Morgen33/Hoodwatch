@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FOUNDING_COUPON, planFromPrice } from "./stripe";
 import { isFreeCoupon } from "./codes";
+import { logEvent } from "@/lib/log";
 
 const iso = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString() : null);
 const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : x?.id ?? null);
@@ -54,15 +55,30 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
   }
   if (!userId) return { ok: false as const, reason: "no user for subscription" };
 
+  // A promo code made for one X account (or used more times than allowed) can't stay on someone else's subscription.
+  const { data: prof } = await admin.from("profiles").select("x_handle").eq("id", userId).maybeSingle();
+  const codeProblem = await promoProblem(stripe, sub, prof?.x_handle ?? null);
+  if (codeProblem && !["canceled", "incomplete_expired"].includes(sub.status)) {
+    await logEvent("promo_code_rejected", { userId, subscription: sub.id, problem: codeProblem });
+    await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false });
+    sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["discounts", "items.data.price"] });
+  }
+
   // If this host already has a different, newer live subscription, don't let an old one overwrite it.
   const { data: existing } = await admin
     .from("subscriptions")
-    .select("stripe_subscription_id, status")
+    .select("stripe_subscription_id, status, past_due_since")
     .eq("user_id", userId)
     .maybeSingle();
   const dead = ["canceled", "incomplete_expired", "unpaid"].includes(sub.status);
   if (existing?.stripe_subscription_id && existing.stripe_subscription_id !== sub.id && dead && ["trialing", "active", "past_due"].includes(existing.status)) {
     return { ok: true as const, skipped: true };
+  }
+
+  // Two live subscriptions on one customer (two checkout tabs) would bill twice. Keep one, cancel the extra, and say so in the log.
+  if (customerId && ["trialing", "active", "past_due"].includes(sub.status)) {
+    const dup = await cancelDuplicates(stripe, customerId, sub.id, existing?.stripe_subscription_id ?? null);
+    if (dup.cancelled.includes(sub.id)) return { ok: true as const, skipped: true };
   }
 
   const item = sub.items.data[0];
@@ -85,6 +101,12 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, u
     trial_end: iso(sub.trial_end),
     current_period_end: iso(item?.current_period_end),
     cancel_at_period_end: !!sub.cancel_at_period_end || !!sub.cancel_at,
+    past_due_since:
+      sub.status === "past_due"
+        ? existing?.stripe_subscription_id === sub.id && existing.status === "past_due" && existing.past_due_since
+          ? existing.past_due_since
+          : new Date().toISOString()
+        : null,
     livemode: sub.livemode,
     updated_at: new Date().toISOString(),
   };
@@ -160,4 +182,35 @@ export async function finishPayNow(stripe: Stripe, sessionId: string, userId: st
   }
   await syncSubscription(stripe, subId, userId).catch((e) => console.error("pay-now sync failed", e instanceof Error ? e.message : e));
   return { ok: true as const, status: sub.status };
+}
+
+/** Why a promo code on this subscription isn't allowed for this account, or null. Looks only at codes that carry limits. */
+async function promoProblem(stripe: Stripe, sub: Stripe.Subscription, handle: string | null): Promise<string | null> {
+  for (const d of sub.discounts ?? []) {
+    if (typeof d === "string") continue;
+    const promoId = idOf((d as unknown as { promotion_code?: string | { id: string } | null }).promotion_code);
+    if (!promoId) continue;
+    const promo = await stripe.promotionCodes.retrieve(promoId).catch(() => null);
+    if (!promo) continue;
+    const forHandle = String(promo.metadata?.x_handle ?? "").trim().replace(/^@/, "").toLowerCase();
+    if (forHandle && forHandle !== String(handle ?? "").toLowerCase()) return "code is for a different account";
+    if (promo.max_redemptions && promo.times_redeemed > promo.max_redemptions) return "code used more times than allowed";
+  }
+  return null;
+}
+
+/** Cancels every live subscription on the customer except one. Keeps the one already saved for the host, else the oldest. */
+export async function cancelDuplicates(stripe: Stripe, customerId: string, current: string, savedId: string | null) {
+  const list = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 20 });
+  const live = list.data.filter((s) => ["trialing", "active", "past_due"].includes(s.status));
+  if (live.length < 2) return { cancelled: [] as string[] };
+  const keep = live.find((s) => s.id === savedId) ?? [...live].sort((a, b) => a.created - b.created)[0];
+  const cancelled: string[] = [];
+  for (const s of live) {
+    if (s.id === keep.id) continue;
+    await stripe.subscriptions.cancel(s.id, { invoice_now: false, prorate: false });
+    cancelled.push(s.id);
+  }
+  await logEvent("duplicate_subscription_cancelled", { customerId, kept: keep.id, cancelled, triggeredBy: current });
+  return { cancelled };
 }

@@ -93,6 +93,8 @@ async function handle(req: Request, typed: string) {
 }
 
 export async function POST(req: Request) {
+  const sentFrom = req.headers.get("origin");
+  if (sentFrom && sentFrom !== new URL(req.url).origin) return new Response("Bad origin", { status: 403 });
   const form = await req.formData().catch(() => null);
   // "promo" is what older plan forms called it; the checkout route forwards those posts here unchanged.
   return handle(req, String(form?.get("code") ?? form?.get("promo") ?? ""));

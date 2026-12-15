@@ -5,6 +5,8 @@ import { getStripe } from "@/lib/billing/stripe";
 // Sends the host to Stripe's customer portal to add or update their card, see invoices or cancel.
 // flow=card opens straight on "add a payment method", which is how a trial is kept past its last day.
 export async function POST(req: Request) {
+  const sentFrom = req.headers.get("origin");
+  if (sentFrom && sentFrom !== new URL(req.url).origin) return new Response("Bad origin", { status: 403 });
   const origin = new URL(req.url).origin;
   const form = await req.formData().catch(() => null);
   const cardFlow = String(form?.get("flow") ?? "") === "card";

@@ -5,6 +5,7 @@ import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
 import { planAllows, type Feature } from "@/lib/billing/plans";
 import { Wordmark } from "@/components/Wordmark";
+import { isAdminHandle } from "@/lib/billing/access";
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const { supabase, user } = await getUser();
@@ -23,6 +24,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
     ["/dashboard/campaigns", "Allowlists", "allowlists"],
     ["/dashboard/extension", "Extension"],
   ];
+  if (isAdminHandle(profile?.x_handle, process.env)) nav.push(["/dashboard/admin", "Admin"]);
   const trialDays = ent.trialDaysLeft;
   const planLabel = ent.comped
     ? "Tapped In"
@@ -61,7 +63,14 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl w-full px-5 py-8 flex-1">{children}</main>
+      <main className="mx-auto max-w-6xl w-full px-5 py-8 flex-1">
+        {ent.disabled && (
+          <div className="card mb-6 text-sm" style={{ borderColor: "var(--hot)" }}>
+            This account has been switched off, so there is no paid plan and nothing new is saved. If that is a mistake, email us from the Support page.
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }
