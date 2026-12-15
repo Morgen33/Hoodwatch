@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EXTENSION_VERSION } from "@/lib/extension";
+import { ExtensionVersion } from "@/components/billing/ExtensionVersion";
 import { getUser } from "@/lib/supabase/server";
 import { getEntitlement } from "@/lib/billing/entitlements";
 import { LocalTime } from "@/components/LocalTime";
@@ -67,6 +68,8 @@ export default async function ExtensionPage() {
           </div>
         </div>
       </div>
+
+      <ExtensionVersion latest={EXTENSION_VERSION} />
 
       <ol className="space-y-3">
         <Step n={1} title="Download the extension">

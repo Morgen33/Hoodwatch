@@ -1,0 +1,24 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Billing and entitlement unit tests, extension background tests
+        run: npm test
+      - name: Extension page tests (jsdom)
+        run: npm run test:extension
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint (report only, a few older findings are still open)
+        continue-on-error: true
+        run: npx eslint app lib components test

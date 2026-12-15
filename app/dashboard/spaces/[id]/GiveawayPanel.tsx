@@ -231,7 +231,7 @@ export function GiveawayPanel({
               )}
               <CopyButton text={`@${result.handle}`} label="Copy @handle" />
               <p className="muted text-xs mt-2 break-all">
-                Drawn from {result.pool} {result.pool === 1 ? "person" : "people"}. Seed {result.seed} — same verify rule as before (first 12 hex of sha256(seed + ":" + sorted handles) mod count). This roll is not written to the saved-draw log.
+                Drawn from {result.pool} {result.pool === 1 ? "person" : "people"}. Seed {result.seed} — same verify rule as before (first 12 hex of sha256(seed + &quot;:&quot; + sorted handles) mod count). This roll is not written to the saved-draw log.
               </p>
             </>
           ) : null}

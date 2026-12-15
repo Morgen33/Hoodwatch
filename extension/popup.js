@@ -20,11 +20,21 @@ document.getElementById("save").addEventListener("click", async () => {
 // Which plan this key is on, and what the panel shows for it. Free sees live emoji counts only.
 const planEl = document.getElementById("plan");
 const SITE_PRICING = "https://tappedin.fun/#pricing";
+const cmpVer = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
 function showPlan(p) {
   planEl.replaceChildren();
   const line = (text, cls) => { const d = document.createElement("div"); if (cls) d.className = cls; d.textContent = text; planEl.append(d); return d; };
   const link = (parent) => { const a = document.createElement("a"); a.href = SITE_PRICING; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "See plans"; parent.append(" ", a); };
   if (!p) return;
+  // A new build is out: unpacked installs don't update by themselves, so say so.
+  try {
+    const mine = chrome.runtime.getManifest().version;
+    if (p.latest && cmpVer(p.latest, mine) > 0) {
+      const d = line("Update available: v" + p.latest + " (you have v" + mine + "). ", "note");
+      const a = document.createElement("a"); a.href = p.updateUrl || "https://tappedin.fun/dashboard/extension"; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "Get it";
+      d.append(a);
+    }
+  } catch { /* ignore */ }
   const f = p.features || {};
   const paid = f.feed && f.leaderboard && f.giveaway && f.post;
   if (p.state === "nokey") { line("Plan: Free"); line("Save your key and we'll check your plan. Until then the panel shows live emoji counts only.", "note"); return; }
