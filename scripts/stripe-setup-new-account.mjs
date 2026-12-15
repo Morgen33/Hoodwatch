@@ -5,7 +5,7 @@
 //
 // What it creates: product "Tapped In" + $10/month price (lookup key tappedin_monthly), the free coupons
 // (TAPPEDIN_FREE_1Y = 100% off for 12 months, TAPPEDIN_FREE = 100% off forever), every coupon and per-person promotion
-// code listed in the inventory file (same codes, same metadata such as the x_handle lock), a customer-portal
+// code listed in the inventory file if there is one (same codes, same metadata such as the x_handle lock), plus the built-in TAPPEDINSTAKE code (forever-free, one use), a customer-portal
 // configuration (metadata.app = "tappedin"), and the webhook endpoint at https://tappedin.fun/api/stripe/webhook.
 //
 // Secrets: the key is read from the environment and never printed. The webhook signing secret only exists at creation
@@ -37,6 +37,11 @@ const EVENTS = [
   "invoice.paid",
   "invoice.payment_failed",
 ];
+// Codes that always get created. Each person gets their own single-use code (never a shared public one). Stake's code is
+// forever-free and works once; his X handle isn't known, so it has no handle lock.
+const BUILTIN_CODES = [
+  { code: "TAPPEDINSTAKE", coupon: "TAPPEDIN_FREE", active: true, max_redemptions: 1, metadata: { for: "Stake" } },
+];
 const PRICE_LOOKUP_KEY = "tappedin_monthly";
 const PRICE_CENTS = 1000;
 
@@ -52,7 +57,7 @@ const had = (kind, what) => { result.existing.push(kind + ": " + what); log("  a
 
 let inv = { coupons: [], promotion_codes: [] };
 if (fs.existsSync(invPath)) inv = JSON.parse(fs.readFileSync(invPath, "utf8"));
-else result.notes.push("No inventory file at " + invPath + ": only the standard coupons were created, no per-person codes.");
+else log("No inventory file at " + invPath + ": creating the standard coupons and the built-in codes only.");
 
 const acct = await stripe.accounts.retrieve();
 log("Account:", acct.id, "(" + (acct.settings?.dashboard?.display_name || acct.business_profile?.name || "unnamed") + ")");
@@ -101,7 +106,7 @@ for (const d of couponDefs.values()) {
 // ---------- per-person promotion codes ----------
 // Each person gets their own code (never a shared public one). Codes keep their text and handle lock (metadata.x_handle).
 // A code that was already used up in the OLD account is recreated fresh here (this is a new account, so nobody has redeemed anything yet).
-for (const p of inv.promotion_codes || []) {
+for (const p of [...BUILTIN_CODES, ...(inv.promotion_codes || [])]) {
   const code = p.code;
   const existing = (await stripe.promotionCodes.list({ code, limit: 5 })).data;
   if (existing.length) { had("promotion code", code); continue; }

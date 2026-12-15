@@ -43,7 +43,7 @@ function showPlan(p) {
   const name = p.plan === "pro" || p.plan === "host" ? "Tapped In" : "Free";
   line("Plan: " + name + (p.state === "stale" ? " (last checked a while ago)" : ""));
   if (paid) line("Everything is unlocked: who reacted, the leaderboard, giveaways and Post to Jumbotron.", "note");
-  else { const n = line("The panel shows live emoji counts. Unlock everything with Tapped In — $12/mo, 14 days free, or hold 1 HER ERA.", "note"); link(n); }
+  else { const n = line("The panel shows live emoji counts. Unlock everything with Tapped In — $10/mo, 14 days free, or hold 1 HER ERA.", "note"); link(n); }
 }
 const refreshPlan = () => chrome.runtime.sendMessage({ hwPopup: "plan" }).then(showPlan).catch(() => {});
 refreshPlan();
