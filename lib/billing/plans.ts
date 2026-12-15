@@ -7,7 +7,7 @@ export type PaidPlan = Exclude<Plan, "free">;
 // (older rows may still say "host"); anything that isn't "free" gets the whole plan.
 export const FREE_SPACE_LIMIT = 3;
 /** Dollars per month for the one paid plan. */
-export const PRICE = 12;
+export const PRICE = 10;
 /** Free trial length, in days, for a new subscription. */
 export const TRIAL_DAYS = 14;
 /**

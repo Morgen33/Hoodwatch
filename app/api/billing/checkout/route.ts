@@ -19,7 +19,7 @@ import { allow, clientIp } from "@/lib/ratelimit";
 // A 100%-off code must never need a card either way: a pre-applied free code always uses "if_required" with no trial,
 // and mode=code (the "Got a promo code?" link shown only when CARD_UP_FRONT is on) opens Checkout with "if_required" and
 // no trial, so a typed free code costs $0 and needs no card, while anything else is due today and needs a card.
-// mode=now ("Subscribe now — $12/month") opens the same Checkout with no trial, so the first month is paid today. Promo
+// mode=now ("Subscribe now — $10/month") opens the same Checkout with no trial, so the first month is paid today. Promo
 // codes still work there. If the person is already in a trial, mode=now opens a setup-mode Checkout to save a card, and
 // finishPayNow() ends the trial on that same subscription so the first month is charged once.
 // POST starts checkout. GET never changes anything: signed out it goes to X sign-in and comes back; signed in it shows a one-button
@@ -159,7 +159,7 @@ export async function GET(req: Request) {
   const label = mode === "now" ? "Continue to checkout" : "Continue";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tapped In: continue</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#160509;color:#f8f2ef;font:16px system-ui,sans-serif}main{max-width:26rem;padding:2rem;text-align:center}button{background:#f2a39a;color:#160509;border:0;border-radius:999px;padding:.8rem 1.6rem;font-weight:700;font-size:1rem;cursor:pointer}p{color:#c3a9a6}</style></head>
-<body><main><h1>Tapped In</h1><p>${mode === "now" ? "Subscribe now: $12/month, billed through Stripe." : "Start your 14-day free trial. No card needed."}${promo ? " Your promo code is filled in." : ""}</p>
+<body><main><h1>Tapped In</h1><p>${mode === "now" ? "Subscribe now: $10/month, billed through Stripe." : "Start your 14-day free trial. No card needed."}${promo ? " Your promo code is filled in." : ""}</p>
 <form method="post" action="/api/billing/checkout"><input type="hidden" name="promo" value="${esc(promo)}"><input type="hidden" name="mode" value="${esc(mode)}"><button type="submit">${label}</button></form>
 <p><a style="color:#f2a39a" href="/dashboard/billing">Back to Plan &amp; billing</a></p></main></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });

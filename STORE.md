@@ -1,6 +1,6 @@
 # Tapped In — Chrome Web Store listing
 
-Prepared Dec 15, 2026 for extension v1.26.0. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
+Prepared Dec 15, 2026 for extension v1.26.1. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
 
 ## Store listing
 
@@ -22,7 +22,7 @@ Open a Space on x.com and a small Tapped In panel counts the emoji reactions as 
 
 What you get:
 • Live emoji counts in the panel while you host. Free.
-• On the Tapped In plan ($12/month, 14-day free trial, no card to start): who reacted and with what (feed and leaderboard), a giveaway picker that draws from the people who reacted, and a shareable card for your top reactors. On your dashboard: listener counts over time, regulars across Spaces, and optional wallet allowlists.
+• On the Tapped In plan ($10/month, 14-day free trial, no card to start): who reacted and with what (feed and leaderboard), a giveaway picker that draws from the people who reacted, and a shareable card for your top reactors. On your dashboard: listener counts over time, regulars across Spaces, and optional wallet allowlists.
 • Works with the reactions X shows in the Space, including the heart colours in X's newer Spaces.
 
 How it works:
@@ -96,6 +96,10 @@ Judgement call: the extension does watch X's network traffic inside x.com to rea
 - **Droppable:** `twitter.com` in the content script matches (X redirects to x.com). Fewer hosts looks better to reviewers. Not changed.
 - **Listing mismatches to avoid:** don't claim "no data leaves your browser" (it does, when a key is saved), and keep the "not affiliated with X Corp." line.
 
+
+## v1.26.1 (Dec 15, 2026)
+
+Copy-only change: the Free-plan upsell now says $10/mo (was $12/mo). No new permissions, no behavior change.
 
 ## v1.26.0 changes for review (Dec 15, 2026)
 - **Content scripts:** the twitter.com match was removed (X redirects to x.com). hook.js and bridge.js now run on https://x.com/* only. A new, small connect.js runs only on https://tappedin.fun/dashboard/*; it lets the Tapped In dashboard hand a new key to the extension (no copy and paste). It accepts the key only from tappedin.fun and only in the exact format hw_ plus 48 hex characters, and reads nothing from the page.

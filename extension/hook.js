@@ -1987,7 +1987,7 @@
     into.append(h("div", { style: { padding: "10px", border: "1px dashed #26262e", borderRadius: "8px" } },
       h("div", { style: { fontWeight: "700", marginBottom: "4px" } }, TAB_NAME[tab] + " is part of the full Tapped In plan"),
       // Digits inherit font-variant-emoji: emoji from the panel (so reactions stay in color). That pulls 7 and 1 from the emoji font, which has padded advance widths, and it reads as "$ 7 /mo or hold  1  HER ERA". Force text presentation on this line.
-      h("div", { style: Object.assign({}, muted, { fontSize: "12px", fontFamily: "system-ui, sans-serif", fontVariantEmoji: "text" }) }, "Free shows the live emoji counts. Unlock everything with Tapped In — $12/mo, 14 days free, or hold 1 HER ERA."),
+      h("div", { style: Object.assign({}, muted, { fontSize: "12px", fontFamily: "system-ui, sans-serif", fontVariantEmoji: "text" }) }, "Free shows the live emoji counts. Unlock everything with Tapped In — $10/mo, 14 days free, or hold 1 HER ERA."),
       note ? h("div", { style: Object.assign({}, muted, { marginTop: "6px" }) }, note) : null,
       h("div", { style: { marginTop: "8px", display: "flex", alignItems: "center", flexWrap: "wrap", rowGap: "4px" } },
         h("a", { href: state.plan.upgradeUrl, target: "_blank", rel: "noopener noreferrer", "data-tiupgrade": "1",
