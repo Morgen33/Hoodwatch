@@ -1,9 +1,9 @@
-// The dashboard download is the gated v1.24.0 build, reconstructed from
+// The dashboard download is the gated v1.25.0 build, reconstructed from
 // extension-dist/tappedin-extension.zip.b64. The extension/ folder is its source;
 // the download only changes when extension-dist/ is rebuilt from it on purpose.
 console.error(`zip-extension: refusing to overwrite public/tappedin-extension.zip.
 
-The site download is the gated Tapped In v1.24.0 build, written by
+The site download is the gated Tapped In v1.25.0 build, written by
   npm run decode-extension-zip
 from extension-dist/ during prebuild. The extension/ folder is the source
 of that build.

@@ -2,17 +2,17 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.24.0");
+  console.log("[TappedIn] loaded v1.25.0");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.24.0";
+  const VERSION = "tappedin-1.25.0";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
   let debug = false;
   try { debug = localStorage.getItem(DEBUG_KEY) === "1"; } catch { /* storage blocked */ }
-  const diag = { sockets: [], unparsed: [], fetches: [], reqs: [], workers: [], rtc: { pcs: 0, channels: [] }, sse: [], ops: {}, health: { repairs: 0, promotes: 0, renderError: null }, fiber: { runs: 0, nodes: 0, fibers: 0, strong: [], weak: [], propKeys: [] }, clip: 0, dom: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
+  const diag = { sockets: [], unparsed: [], fetches: [], reqs: [], workers: [], rtc: { pcs: 0, channels: [] }, sse: [], ops: {}, health: { repairs: 0, promotes: 0, renderError: null }, fiber: { runs: 0, nodes: 0, fibers: 0, strong: [], weak: [], propKeys: [] }, clip: 0, dom: [], domStats: { counted: 0, lastCounted: null, rejects: {}, bulkSkipped: 0 }, domLog: [], panelLog: [], chat: null, own: { status: "idle", opens: 0, frames: 0 }, poll: { via: null, http: null, keys: null, total: 0, kept: 0, old: 0, rounds: 0, lastError: null, since: null, samples: [] } }; // small ring buffers, included in "copy debug"
   const ring = (arr, item, max) => { arr.push(item); if (arr.length > max) arr.shift(); };
   const dlog = (...a) => { if (debug) console.log("%c[TappedIn]", "color:#c6ff3d;background:#0b0b0d;padding:1px 4px", ...a); };
   const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed", tabPicked: false,
@@ -1213,7 +1213,9 @@
     const { el, reasons } = findPanel();
     panel.reasons = reasons;
     if (el) {
-      if (!panel.el) { panel.seenAt = now; dlog("Space panel found:", reasons.join(", ")); }
+      if (!panel.el) { panel.seenAt = now; dlog("Space panel found:", reasons.join(", ")); ring(diag.panelLog, { t: hhmmss(), ev: "panel found", why: reasons.join(", ") }, 30); }
+      else if (panel.goneAt) ring(diag.panelLog, { t: hhmmss(), ev: "panel back" }, 30);
+      panel.minimized = false;
       if (state.room && !panel.joinedRoom) panel.joinedRoom = state.room;
       panel.el = el; panel.at = now; panel.goneAt = 0;
       const info = readPanel(el);
@@ -1232,15 +1234,16 @@
     }
     if (!panel.el) return;
     // the panel is gone: you left (or X swapped it out). Give X a moment to re-render before calling it ended.
-    if (!panel.goneAt) panel.goneAt = now;
+    if (!panel.goneAt) { panel.goneAt = now; ring(diag.panelLog, { t: hhmmss(), ev: "panel gone" }, 30); }
     const grace = panel.leaveClicked && now - panel.leaveClicked < 15000 ? 1200 : 8000;
     if (now - panel.goneAt < grace) return;
-    if (minimizedDockPresent()) return;
+    if (minimizedDockPresent()) { panel.minimized = true; return; }
     const room = state.room;
     panel.el = null; panel.goneAt = 0; panel.hrefRoom = null; panel.fiberRoom = null; diag.fiber.runs = 0; panel.lastOcc = null; panel.leaveClicked = 0;
     if (room && room === panel.joinedRoom && !urlRoom()) {
       dlog("Space panel closed, ending", room);
       ring(panel.ended, { room, t: new Date().toISOString() }, 5);
+      ring(diag.panelLog, { t: hhmmss(), ev: "Space ended: panel gone" }, 30);
       post("leave", { room });
       if (ownChat.cfg) ownChat.stop("left the Space");
       state.room = null; state.connected = false; state.title = null; state.host = null; state.listeners = null; panel.joinedRoom = null;
@@ -1248,7 +1251,11 @@
     render();
   }
   // Minimising the panel leaves a small bar with the Space's title; that is not leaving.
+  function audioPlaying() {
+    try { return [...document.querySelectorAll("audio, video")].some((m) => !m.paused && !m.ended && m.readyState > 0); } catch { return false; }
+  }
   function minimizedDockPresent() {
+    if (audioPlaying()) return true; // X's Space audio is still playing: you haven't left
     const want = norm(panel.title);
     if (!want || want.length < 3 || !document.body) return false;
     const els = document.body.querySelectorAll("div, span");
@@ -1438,15 +1445,28 @@
   }
   // v1.24: the on-screen fallback only trusts the Space panel itself. The "Live on X" sidebar, the timeline and other
   // people's names (flags, hearts) were being counted as reactions.
+  // v1.25: the detected node can be a small inner box (the header with Leave, say) that doesn't hold the reaction
+  // animations, and X can swap the panel's DOM. Use the whole dialog around it, and while we're still in the Space
+  // but the panel node isn't found, accept official reactions anywhere except the sidebar and timeline.
+  function panelRoot() {
+    let el = panel.el;
+    if (!el || !el.isConnected) return null;
+    const dlg = el.closest("[role=\"dialog\"], [aria-modal=\"true\"], dialog");
+    if (dlg && !dlg.closest("[data-tappedin]") && (dlg.textContent || "").length <= 12000) return dlg;
+    return el;
+  }
+  const NOT_SPACE_AREA = "aside, [role=\"complementary\"], [data-testid=\"sidebarColumn\"], article, [data-testid=\"tweet\"], [data-testid=\"primaryColumn\"], nav, header[role=\"banner\"]";
   function inPanelScope(el) {
-    if (panel.el && panel.el.isConnected) return panel.el.contains(el);
+    const rootEl = panelRoot();
+    if (rootEl) return rootEl.contains(el) || (!!panel.goneAt && !el.closest(NOT_SPACE_AREA));
+    if (state.room && !urlRoom()) return !el.closest(NOT_SPACE_AREA); // still in the Space, panel node lost (minimised / re-rendered)
     return !!urlRoom() && !el.closest("aside, [role=\"complementary\"], [data-testid=\"sidebarColumn\"]");
   }
   const NOT_ANIMATION = "a, button, [role=\"button\"], [role=\"link\"], [role=\"menu\"], [role=\"menuitem\"], [role=\"listbox\"], [role=\"option\"], [role=\"tooltip\"], [role=\"tab\"], label";
   function domProcess(root) {
     const cands = domCandidates(root);
     if (!cands.length) return;
-    if (cands.length > 3) { dlog("DOM: skipped bulk render of", cands.length, "emoji"); return; }
+    if (cands.length > 3) { dlog("DOM: skipped bulk render of", cands.length, "emoji"); diag.domStats.bulkSkipped++; return; }
     for (const c of cands) {
       const el = c.el;
       let why = null;
@@ -1455,11 +1475,11 @@
       else if (!inSpaceContext()) why = "not in a Space";
       else if (!inPanelScope(el)) why = "outside the Space panel";
       else if (el.closest && el.closest(NOT_ANIMATION)) why = "inside a button, link or menu";
-      if (why) { dlog("DOM reject:", why, c.emoji); continue; }
+      if (why) { dlog("DOM reject:", why, c.emoji); diag.domStats.rejects[why] = (diag.domStats.rejects[why] || 0) + 1; ring(diag.domLog, { t: hhmmss(), emoji: String(c.emoji).slice(0, 8), why }, 40); continue; }
       const now = Date.now();
       // only X's 10 Space reactions; skin tones fold into the base. Any heart other than 💜 is dropped.
       const e = baseEmoji(normalizeEmoji(c.emoji) || c.emoji);
-      if (!SPACE_REACTIONS.includes(e)) { dlog("DOM reject: not one of X's Space reactions", c.emoji); continue; }
+      if (!SPACE_REACTIONS.includes(e)) { dlog("DOM reject: not one of X's Space reactions", c.emoji); diag.domStats.rejects["not an official reaction"] = (diag.domStats.rejects["not an official reaction"] || 0) + 1; ring(diag.domLog, { t: hhmmss(), emoji: String(c.emoji).slice(0, 8), why: "not an official reaction" }, 40); continue; }
       const prev = domSeen.get(el);
       if (prev && prev.e === e && now - prev.t < 1500) continue;
       domSeen.set(el, { e, t: now });
@@ -1474,11 +1494,14 @@
       setTimeout(() => domResolve({ ts: now, emoji: e, username: who, displayName: null, userId: null }), DOM_WAIT_MS);
     }
   }
+  const hhmmss = () => new Date().toLocaleTimeString("en-US", { hour12: false });
   function domResolve(r) {
     if (socketHealthy()) return;
     const dup = recentSocket.some((x) => x.r.emoji === r.emoji && Math.abs(x.t - r.ts) < 4000 && sameWho(x.r, r));
     if (dup) { dlog("DOM event matched a socket event, dropped", r.emoji); return; }
     dlog("DOM fallback COUNT", r.emoji, r.username || "(unknown)");
+    diag.domStats.counted++; diag.domStats.lastCounted = hhmmss();
+    ring(diag.domLog, { t: hhmmss(), emoji: r.emoji, why: "counted" }, 40);
     addReaction(r, "dom");
     render();
   }
@@ -1487,9 +1510,7 @@
     new MutationObserver((records) => {
       if (!inSpaceContext()) return;
       const roots = new Set();
-      const scoped = panel.el && panel.el.isConnected ? panel.el : null;
       for (const rec of records) {
-        if (scoped && rec.target && rec.target.nodeType && !scoped.contains(rec.target) && !rec.target.contains(scoped)) continue; // sidebar, timeline: not the Space
         if (rec.type === "childList") rec.addedNodes.forEach((n) => { if (n.nodeType === 1 || n.nodeType === 3) roots.add(n); });
         else if (rec.type === "characterData") { if (rec.target.parentElement) roots.add(rec.target.parentElement); }
         else if (rec.type === "attributes") roots.add(rec.target);
@@ -2267,7 +2288,7 @@
     try { detect = detectInfo(); } catch (e) { detect = { error: String(e && e.message || e).slice(0, 120) }; }
     return {
       v: VERSION, url: location.origin + location.pathname, plan: state.plan.plan + "/" + state.plan.state, room: state.room, urlRoom: urlRoom(), connected: state.connected, space: spaceDetected(),
-      detect, knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, requests: diag.reqs, graphqlOps: diag.ops, fiber: diag.fiber, health: diag.health, workers: diag.workers, rtc: diag.rtc, sse: diag.sse, clipboardLinks: diag.clip,
+      detect, knownIds: ids.size, sockets: diag.sockets, fetches: diag.fetches, requests: diag.reqs, domStats: diag.domStats, domLog: diag.domLog, panelLog: diag.panelLog, audioPlaying: audioPlaying(), graphqlOps: diag.ops, fiber: diag.fiber, health: diag.health, workers: diag.workers, rtc: diag.rtc, sse: diag.sse, clipboardLinks: diag.clip,
       own: diag.own, poll: { via: diag.poll.via, http: diag.poll.http, keys: diag.poll.keys, total: diag.poll.total, kept: diag.poll.kept, rounds: diag.poll.rounds, lastError: diag.poll.lastError, status: diag.poll.status },
       chatPass: diag.chat, unparsedFrames: diag.unparsed.slice(-10), domCandidates: diag.dom, samples: unresolvedSamples,
     };
