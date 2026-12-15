@@ -246,7 +246,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <SignInButton next="/dashboard/extension" label="Sign in and set up" />
             )}
             <a className="btn w-full justify-center" href="/tappedin-extension.zip" download>Download the extension (.zip)</a>
-            <p className="text-xs muted">v1.22.0. Needs Chrome (or Brave or Edge) on a computer; extensions don&apos;t run on phones.</p>
+            <p className="text-xs muted">Needs Chrome (or Brave or Edge) on a computer; extensions don&apos;t run on phones.</p>
           </div>
         </div>
       </section>

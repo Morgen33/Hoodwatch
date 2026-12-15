@@ -43,7 +43,7 @@ export function HerEraPanel({
   }, []);
 
   async function reload() {
-    const r = await fetch("/api/herera/status", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    const r = await fetch("/api/herera/status?force=1", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
     if (r && !r.error) setStatus(r);
     router.refresh();
   }

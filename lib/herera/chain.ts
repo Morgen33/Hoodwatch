@@ -43,9 +43,14 @@ export type HeldToken = { tokenId: number; address: string };
  * Minted or bought, both count. Tokens sitting in a team or mint wallet do not,
  * so leftover IDs 1–200 in the team's reserve wallet never unlock anyone.
  */
+const heldMemo = new Map<string, { at: number; tokens: HeldToken[] }>();
+
 export async function claimableHeldBy(address: string): Promise<HeldToken[]> {
   const me = address.toLowerCase();
   if (isTeamWallet(me)) return [];
+  // Same wallet asked twice within 30 seconds (double-click, panel plus page): reuse the answer instead of re-reading the chain.
+  const hit = heldMemo.get(me);
+  if (hit && Date.now() - hit.at < 30_000) return hit.tokens;
   const logs = await logsClient.getLogs({
     address: contract,
     event: TRANSFER,
@@ -57,13 +62,16 @@ export async function claimableHeldBy(address: string): Promise<HeldToken[]> {
   const owners = await Promise.all(
     ids.map((id) => reader.readContract({ address: contract, abi: ABI, functionName: "ownerOf", args: [BigInt(id)] }).catch(() => null)),
   );
-  return ids
+  const tokens = ids
     .filter((_, i) => {
       const owner = owners[i]?.toLowerCase();
       return owner === me && !isTeamWallet(owner);
     })
     .sort((a, b) => a - b)
     .map((tokenId) => ({ tokenId, address: me }));
+  heldMemo.set(me, { at: Date.now(), tokens });
+  if (heldMemo.size > 200) heldMemo.delete(heldMemo.keys().next().value as string);
+  return tokens;
 }
 
 /** Checks a wallet signature. Works for normal wallets and smart-contract wallets (ERC-1271). */
