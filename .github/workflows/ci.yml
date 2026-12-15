@@ -19,6 +19,6 @@ jobs:
         run: npm run test:extension
       - name: Type check
         run: npm run typecheck
-      - name: Lint (reports only: a few older findings are still open)
+      - name: Lint (report only, a few older findings are still open)
         continue-on-error: true
         run: npx eslint app lib components test
