@@ -2,10 +2,10 @@
 // (Closing a tab doesn't always send the "ended" signal, so quiet Spaces time out on their own.)
 export const LIVE_WINDOW_MS = 10 * 60 * 1000;
 
-// Only an explicit end (you left, the tab closed, or X said the Space ended) marks a Space ended.
-// A pause in syncing used to flip a live Space to "ended" after 10 quiet minutes (Dec 15, 2026).
-// Safety net for Spaces whose end was never reported: quiet for 6 hours counts as over.
-export const STALE_MS = 6 * 60 * 60 * 1000;
+// v1.25 and later send a heartbeat every minute while you're in a Space, so a Space with no end recorded
+// and no heartbeat or activity for 10 minutes is treated as ended (6 hours was too long: Dec 15, 2026).
+// 10 minutes tolerates short network blips (about 10 missed heartbeats). Legacy rows use the same rule.
+export const STALE_MS = 10 * 60 * 1000;
 
 export function isLive(endedAt: string | null, lastActivityAt: string | null) {
   if (endedAt) return false;

@@ -2,11 +2,11 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.25.3");
+  console.log("[TappedIn] loaded v1.25.4");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.25.3";
+  const VERSION = "tappedin-1.25.4";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
@@ -820,9 +820,38 @@
       const rid = j.room_id || j.roomId || j.room;
       const room = (typeof rid === "string" && /^[A-Za-z0-9_-]{6,40}$/.test(rid)) ? rid : (urlRoom() || state.room);
       if (!room) return;
+      // v1.25.4: X also asks for chat passes for other Spaces (sidebar live Spaces, previews). A chat pass for a
+      // different Space than the one on screen created phantom rows that were ended a moment later.
+      if (previewActive() && !state.room) { dlog("chat pass ignored: still on the Space preview", room); return; }
+      if (state.room && room !== state.room && !chatPassIsCurrentSpace(room)) {
+        dlog("chat pass ignored: for another Space", room, "current", state.room);
+        ring(diag.panelLog, { t: hhmmss(), ev: "ignored chat pass for another Space", room }, 30);
+        return;
+      }
+      if (!state.room && panel.el && !chatPassIsCurrentSpace(room) && chatPassOtherSpace(room)) {
+        dlog("chat pass ignored: title belongs to another Space", room);
+        return;
+      }
       joinRoom(room, "chat pass");
       if (typeof j.access_token === "string" && typeof j.endpoint === "string") ownChat.start(j.endpoint, j.access_token, room);
     } catch { /* ignore */ }
+  }
+
+  function chatPassIsCurrentSpace(room) {
+    if (urlRoom() === room || carriedPeekId() === room) return true;
+    if (panel.hrefRoom === room || panel.fiberRoom === room) return true;
+    const m = metas.get(room);
+    if (m && m.title && panel.title && titlesMatch(m.title, panel.title)) return true;
+    return false;
+  }
+  function chatPassOtherSpace(room) {
+    const m = metas.get(room);
+    return !!(m && m.title && panel.title && !titlesMatch(m.title, panel.title));
+  }
+  function titlesMatch(a, b) {
+    const x = norm(a), y = norm(b);
+    if (!x || !y) return false;
+    return x === y || (Math.min(x.length, y.length) >= 8 && (x.startsWith(y) || y.startsWith(x)));
   }
 
   const ownChat = {
@@ -1093,7 +1122,7 @@
   const SPACE_LINK = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]{8,20})/;
   const LEAVE_RE = /^(leave|leave space|leave quietly|end|end space|end this space)$/i;
   const PANEL_TEXT_RE = /request to speak|[\d.,]+\s*[KkMm]?\s+listening\b|\bco-?host\b|\bspeakers?\b|\blistening\b/i;
-  const LISTEN_RE = /([\d][\d.,]*)\s*([KkMm])?\s+listening\b/i;
+  const LISTEN_RE = /([\d][\d.,]*)\s*([KkMm])?\s+(?:(?:others?|other)\s+)?listening\b|([\d][\d.,]*)\s*([KkMm])?\s+(?:others?\s+)?listeners\b/i;
   const panel = { el: null, at: 0, seenAt: 0, goneAt: 0, reasons: [], title: null, hostName: null, hostHandle: null, listeners: null, hrefRoom: null,
     leaveClicked: 0, fiberRoom: null, roomVia: null, joinedRoom: null, lastOcc: null, ended: [] };
   const candidates = new Map(); // id -> { id, src: [..], t, title, state, strong }
@@ -1214,10 +1243,12 @@
       }
     }
     let listeners = null;
-    const lm = LISTEN_RE.exec(spacedText(el));
+    let lm = LISTEN_RE.exec(spacedText(el));
+    if (!lm) { const rootEl = panelRootOf(el); if (rootEl && rootEl !== el) lm = LISTEN_RE.exec(spacedText(rootEl)); }
     if (lm) {
-      let n = Number(lm[1].replace(/,/g, ""));
-      if (lm[2]) n = Math.round(n * (/k/i.test(lm[2]) ? 1e3 : 1e6));
+      const num1 = lm[1] != null ? lm[1] : lm[3], suf = lm[1] != null ? lm[2] : lm[4];
+      let n = Number(String(num1).replace(/,/g, ""));
+      if (suf) n = Math.round(n * (/k/i.test(suf) ? 1e3 : 1e6));
       if (isFinite(n)) listeners = n;
     }
     let hrefRoom = null;
@@ -1262,11 +1293,17 @@
       Object.assign(panel, info);
       if (!state.room && !urlRoom() && !panel.hrefRoom && !panel.fiberRoom && now - fiberAt > 2500) { fiberAt = now; try { fiberScan(); } catch (e) { dlog("fiber scan error", e); } }
       if (!state.room && !urlRoom() && !previewActive()) {
-        const pick = (carriedPeekId() ? { id: carriedPeekId(), why: "Space id from the preview link" } : null) || pickRoom();
+        let pick = (carriedPeekId() ? { id: carriedPeekId(), why: "Space id from the preview link" } : null) || pickRoom();
+        if (pick && pick.why !== "Space id from the preview link" && chatPassOtherSpace(pick.id) && panel.hrefRoom !== pick.id) {
+          dlog("Space id skipped: its title is a different Space", pick.id, pick.why); pick = null;
+        }
         if (pick) { joinRoom(pick.id, pick.why, panel.title); preview.id = null; }
       } else if (state.room && !state.title && panel.title && !metas.has(state.room)) { state.title = panel.title; state.host = panel.hostHandle || state.host; render(); }
-      if (state.room && panel.listeners != null && panel.listeners !== panel.lastOcc && !state.connected && !(diag.own.frames > 0)) {
-        panel.lastOcc = panel.listeners; state.listeners = panel.listeners;
+      // v1.25.4: the panel's "N listening" is saved even while our own chat connection delivers reactions
+      // (that connection doesn't carry listener counts, so occupancy stayed empty and peak stayed 0).
+      if (state.room && panel.listeners != null && !state.connected && !previewActive()
+          && (panel.listeners !== panel.lastOcc || now - (panel.lastOccAt || 0) > 60000)) {
+        panel.lastOcc = panel.listeners; panel.lastOccAt = now; state.listeners = panel.listeners;
         post("occupancy", { room: state.room, ts: now, listeners: panel.listeners, total: null });
         render();
       }
@@ -1489,6 +1526,13 @@
   // v1.25: the detected node can be a small inner box (the header with Leave, say) that doesn't hold the reaction
   // animations, and X can swap the panel's DOM. Use the whole dialog around it, and while we're still in the Space
   // but the panel node isn't found, accept official reactions anywhere except the sidebar and timeline.
+  function panelRootOf(el) {
+    try {
+      const dlg = el.closest('[role="dialog"], [aria-modal="true"], dialog');
+      if (dlg && !dlg.closest("[data-tappedin]") && (dlg.textContent || "").length <= 12000) return dlg;
+    } catch { /* ignore */ }
+    return el;
+  }
   function panelRoot() {
     let el = panel.el;
     if (!el || !el.isConnected) return null;
@@ -1862,7 +1906,7 @@
     if (give.mode === "top") {
       into.append(h("div", { style: Object.assign({}, muted, { marginTop: "8px" }) }, "X Spaces reactions"));
       const wrap = h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px" } });
-      for (const e of choices) wrap.append(btn(e, () => { give.emoji = e; render(); }, give.emoji === e));
+      for (const e of choices) { const b = btn(e, () => { give.emoji = e; render(); }, give.emoji === e); b.style.fontVariantEmoji = "emoji"; wrap.append(b); }
       into.append(wrap);
     }
     const meBox = h("input", { type: "checkbox", onchange: (ev) => { give.excludeMe = ev.target.checked; render(); } });
@@ -1901,7 +1945,7 @@
       into.append(h("div", { style: Object.assign({}, muted, { marginTop: "10px" }) }, "This session"));
       give.history.forEach((g) => {
         into.append(h("div", { style: { display: "flex", alignItems: "center", gap: "6px", padding: "3px 0", borderBottom: "1px solid #1b1b21", fontSize: "12px" } },
-          "@" + g.handle, g.emoji || null, h("span", { style: { marginLeft: "auto" } }, btn(give.copied === g.handle ? "Copied" : "Copy", () => copyWinner(g.handle)))));
+          "@" + g.handle, g.emoji ? h("span", { style: { fontVariantEmoji: "emoji" } }, g.emoji) : null, h("span", { style: { marginLeft: "auto" } }, btn(give.copied === g.handle ? "Copied" : "Copy", () => copyWinner(g.handle)))));
       });
     }
   }
@@ -2013,14 +2057,14 @@
         margin: "0", zIndex: "2147483647",
         width: "310px", maxWidth: "calc(100vw - 24px)", boxSizing: "border-box",
         display: "flex", flexDirection: "column",
-        background: "rgba(11,11,13,.96)", color: "#ededf0", font: '12px/1.4 system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"', fontVariantEmoji: "emoji",
+        background: "rgba(11,11,13,.96)", color: "#ededf0", font: '12px/1.4 system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"', fontVariantEmoji: "text",
         border: "1px solid #26262e", borderRadius: "12px", padding: "10px 12px",
         boxShadow: "0 10px 40px rgba(0,0,0,.6)",
         pointerEvents: "auto", isolation: "isolate",
       } });
       // Top layer so a Space dialog / dock overlay cannot cover the panel. manual = no light-dismiss.
       try { root.setAttribute("popover", "manual"); } catch { /* old engine */ }
-      try { root.style.setProperty("font-variant-emoji", "emoji"); } catch { /* ignore */ }
+      try { root.style.setProperty("font-variant-emoji", "text"); } catch { /* ignore */ }
       attachPanel();
       makeDraggable();
       render();
@@ -2414,7 +2458,7 @@
 
     const topE = [...state.emojiTotals].sort((a, b) => b[1] - a[1]).slice(0, 6);
     if (topE.length) root.append(h("div", { style: { marginTop: "6px", display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "13px" } },
-      topE.map(([e, n]) => h("span", null, e, h("span", { style: { color: "#8b8b96", fontSize: "11px", marginLeft: "2px" } }, n)))));
+      topE.map(([e, n]) => h("span", null, h("span", { style: { fontVariantEmoji: "emoji" } }, e), h("span", { style: { color: "#8b8b96", fontSize: "11px", marginLeft: "2px" } }, n)))));
     const unnamed = can("feed") ? state.feed.filter((r) => !r.username).length : 0;
     // On Free, land on the emoji counts. A locked tab only opens when someone clicks it.
     const tab = isLocked(state.tab) && !state.tabPicked ? "emojis" : state.tab;
@@ -2454,14 +2498,14 @@
       renderGiveaway(bodyEl);
     } else if (tab === "feed") {
       if (!state.feed.length) bodyEl.append(h("div", { style: { color: "#8b8b96" } }, state.room || spaceDetected() ? "Waiting for reactions…" : "Join a Space to start."));
-      state.feed.forEach((r) => bodyEl.append(row([h("span", { style: { fontSize: "15px" } }, r.emoji), who(r), r.dom ? h("span", { title: "Seen on screen (not from the chat feed): panel only, not synced", style: { color: "#8b8b96", fontSize: "10px", marginLeft: "auto" } }, "screen") : null])));
+      state.feed.forEach((r) => bodyEl.append(row([h("span", { style: { fontSize: "15px", fontVariantEmoji: "emoji" } }, r.emoji), who(r), r.dom ? h("span", { title: "Seen on screen (not from the chat feed): panel only, not synced", style: { color: "#8b8b96", fontSize: "10px", marginLeft: "auto" } }, "screen") : null])));
     } else if (tab === "emojis") {
       const all = [...state.emojiTotals].sort((a, b) => b[1] - a[1]);
       if (!all.length) bodyEl.append(h("div", { style: { color: "#8b8b96" } }, "No reactions yet."));
       const max = all.length ? all[0][1] : 1;
       const people = (e) => [...state.board.values()].filter((u) => u.emojis && u.emojis[e]).length;
       all.forEach(([e, n]) => bodyEl.append(row([
-        h("span", { style: { fontSize: "16px", width: "22px" } }, e),
+        h("span", { style: { fontSize: "16px", width: "22px", fontVariantEmoji: "emoji" } }, e),
         h("div", { style: { flex: "1", height: "8px", background: "#1b1b21", borderRadius: "4px", overflow: "hidden" } },
           h("div", { style: { width: `${Math.max(4, (n / max) * 100)}%`, height: "100%", background: "#c6ff3d", borderRadius: "4px" } })),
         h("span", { style: { fontWeight: "700", minWidth: "28px", textAlign: "right" } }, n),
@@ -2470,13 +2514,13 @@
     } else {
       // one line per person: #rank  name ........ total  🔥12 💯3 😂1  (wraps if long)
       [...state.board.values()].sort((a, b) => b.total - a.total).slice(0, 100).forEach((u, i) =>
-        bodyEl.append(h("div", { style: { padding: "5px 0", borderBottom: "1px solid #1b1b21", display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "6px", rowGap: "2px" } },
+        bodyEl.append(h("div", { "data-tileader": "1", style: { padding: "5px 0", borderBottom: "1px solid #1b1b21", display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "6px", rowGap: "2px" } },
           h("span", { style: { color: "#8b8b96", minWidth: "24px" } }, `#${i + 1}`),
           h("span", { style: { flex: "1 1 auto", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "150px" } }, who(u)),
-          h("span", { style: { marginLeft: "auto", display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", gap: "6px" } },
-            h("span", { style: { fontWeight: "800" } }, u.total),
+          h("span", { style: { whiteSpace: "nowrap" } }, h("span", { style: { color: "#8b8b96" } }, "\u00b7 "), h("span", { style: { fontWeight: "800" } }, String(u.total)), " total"),
+          h("span", { "data-tibreak": "1", style: { flexBasis: "100%", display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", paddingLeft: "30px" } },
             Object.entries(u.emojis || {}).sort((a, b) => b[1] - a[1]).map(([e, n]) =>
-              h("span", { style: { whiteSpace: "nowrap" } }, e, h("span", { style: { fontSize: "11px", color: "#bdbdc6", marginLeft: "1px" } }, n)))))));
+              h("span", { style: { whiteSpace: "nowrap" } }, h("span", { style: { fontVariantEmoji: "emoji" } }, e), " ", h("span", { style: { fontSize: "11px", color: "#bdbdc6" } }, String(n))))))));
     }
     if (resizeEl) root.append(resizeEl);
     applyPos();
