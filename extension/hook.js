@@ -2,11 +2,11 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.25.2");
+  console.log("[TappedIn] loaded v1.25.3");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.25.2";
+  const VERSION = "tappedin-1.25.3";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
@@ -573,7 +573,36 @@
     for (const msg of unwrapFrames(data)) { const r = frameRoom(msg); if (r) return String(r); }
     return null;
   }
-  const urlRoom = () => { const m = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]+)/.exec(location.pathname); return m ? m[1] : null; };
+  const peekRoom = () => { const m = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]+)\/peek\/?$/.exec(location.pathname); return m ? m[1] : null; };
+  const urlRoom = () => { if (peekRoom()) return null; const m = /\/i\/(?:spaces|broadcasts)\/([A-Za-z0-9]+)/.exec(location.pathname); return m ? m[1] : null; };
+  // v1.25.3: X's Space preview (/i/spaces/<id>/peek, a dialog with "Start listening") is not being in the Space.
+  const preview = { id: null, at: 0, active: false };
+  function startListeningVisible() {
+    try {
+      for (const b of document.querySelectorAll("button, [role=\"button\"]")) {
+        if (b.closest("[data-tappedin]")) continue;
+        if (/^start listening$/i.test(labelOf(b)) && visible(b)) return true;
+      }
+    } catch { /* ignore */ }
+    return false;
+  }
+  function leaveButtonVisible() {
+    try {
+      for (const b of document.querySelectorAll("button, [role=\"button\"]")) {
+        if (b.closest("[data-tappedin]")) continue;
+        if (LEAVE_RE.test(labelOf(b)) && visible(b)) return true;
+      }
+    } catch { /* ignore */ }
+    return false;
+  }
+  function previewActive() {
+    const id = peekRoom();
+    if (id) { preview.id = id; preview.at = Date.now(); preview.active = true; return true; }
+    if (startListeningVisible() && !leaveButtonVisible()) { preview.active = true; return true; }
+    preview.active = false;
+    return false;
+  }
+  const carriedPeekId = () => (preview.id && Date.now() - preview.at < 30 * 60000 ? preview.id : null);
 
   function spaceTitle() {
     const t = document.title || "";
@@ -1232,9 +1261,9 @@
       const info = readPanel(el);
       Object.assign(panel, info);
       if (!state.room && !urlRoom() && !panel.hrefRoom && !panel.fiberRoom && now - fiberAt > 2500) { fiberAt = now; try { fiberScan(); } catch (e) { dlog("fiber scan error", e); } }
-      if (!state.room && !urlRoom()) {
-        const pick = pickRoom();
-        if (pick) joinRoom(pick.id, pick.why, panel.title);
+      if (!state.room && !urlRoom() && !previewActive()) {
+        const pick = (carriedPeekId() ? { id: carriedPeekId(), why: "Space id from the preview link" } : null) || pickRoom();
+        if (pick) { joinRoom(pick.id, pick.why, panel.title); preview.id = null; }
       } else if (state.room && !state.title && panel.title && !metas.has(state.room)) { state.title = panel.title; state.host = panel.hostHandle || state.host; render(); }
       if (state.room && panel.listeners != null && panel.listeners !== panel.lastOcc && !state.connected && !(diag.own.frames > 0)) {
         panel.lastOcc = panel.listeners; state.listeners = panel.listeners;
@@ -1372,6 +1401,7 @@
   }
   function panelPresent() { panelTick(!!(panel.el && !panel.el.isConnected)); return !!panel.el && !panel.goneAt; }
   function spaceDetected() {
+    if (previewActive() && !state.room && !state.connected) return false;
     return !!(state.connected || state.room || urlRoom() || panelPresent());
   }
   function detectInfo() {
@@ -1406,7 +1436,7 @@
       } catch { /* ignore */ }
     }, true);
   } catch { /* ignore */ }
-  function inSpaceContext() { return spaceDetected(); }
+  function inSpaceContext() { return spaceDetected() && !previewActive(); }
   function handleFromHref(href) {
     const m = /^(?:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com)?\/([A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/.exec(href || "");
     return m && !DOM_RESERVED.has(m[1].toLowerCase()) ? m[1] : null;
@@ -1952,6 +1982,7 @@
     if (s === "badkey") return "key rejected — generate a new one in your dashboard";
     if (s === "error") return "sync hiccup — retrying";
     if (s === "ok") return "synced";
+    if (previewActive() && !state.room && !state.connected) return "Space found, press Start listening";
     if (state.connected) return "socket connected";
     if (spaceDetected()) return "listening";
     return "no Space detected";
@@ -2039,6 +2070,7 @@
     } catch { /* ignore */ }
     panelHealth();
     const now = spaceDetected();
+    try { const pv = previewActive() && !state.room && !state.connected; if (pv !== lastPreviewSeen) { lastPreviewSeen = pv; render(); } } catch { /* ignore */ }
     if (now !== lastSpaceSeen) {
       lastSpaceSeen = now;
       if (now) state.min = false;
@@ -2046,6 +2078,7 @@
     }
   }
   let lastSpaceSeen = false;
+  let lastPreviewSeen = false;
   function watchSpace() {
     lastSpaceSeen = spaceDetected();
     const tick = checkSpace;
@@ -2368,7 +2401,7 @@
           spaceDetected() || pos || size ? btn("reset", resetLayout) : null,
           spaceDetected() ? btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }) : null,
           !spaceDetected() || (panelPresent() && !state.room) ? btn("copy debug", copyDebug) : null,
-          !spaceDetected() ? siteLink() : null)),
+          siteLink())),
       statusEl,
       detailEl,
     ].filter(Boolean));

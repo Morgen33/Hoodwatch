@@ -41,12 +41,12 @@ function setup(html = '<!doctype html><body></body>') {
     ok(JSON.stringify(t.hw._getPanelBox()) === before, 'pressing and moving on the link does not drag the pill');
     ok(!!root.querySelector('[data-tidrag]'), 'drag handle still present');
   }
-  // in a Space: link not shown (header keeps grow/reset/minimise)
+  // in a Space: link still shown (v1.25.3) (header keeps grow/reset/minimise)
   {
     const t = setup('<!doctype html><body><div id="sp" role="dialog"><div><span>Live</span><span>Some Space</span><button><span>Leave</span></button><span>12 listening</span></div><button><span>Request to speak</span></button></div></body>');
     t.hw._panelTick(true); t.hw._checkSpace();
     const root = t.d.querySelector('[data-tappedin]');
-    ok(t.hw._spaceDetected() === true && !root.querySelector('a[data-tisite]'), 'in a Space the link is hidden');
+    ok(t.hw._spaceDetected() === true && !!root.querySelector('a[data-tisite]'), 'in a Space the link is still shown (v1.25.3: always visible)');
   }
   console.log(failed ? failed + ' FAILED' : 'ALL PASS');
   process.exit(failed ? 1 : 0);

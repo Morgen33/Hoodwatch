@@ -1,6 +1,6 @@
 # Tapped In — Chrome Web Store listing
 
-Prepared Dec 15, 2026 for extension v1.25.2. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
+Prepared Dec 15, 2026 for extension v1.25.3. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
 
 ## Store listing
 
