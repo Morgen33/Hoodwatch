@@ -121,7 +121,7 @@ export default function Privacy() {
 
       <h2 className="text-lg font-bold pt-2">Payments</h2>
       <p>
-        Tapped In has a free plan and one paid plan at $12 a month, with a 14-day free trial that doesn&apos;t need a card up front.
+        Tapped In has a free plan and one paid plan at $10 a month, with a 14-day free trial that doesn&apos;t need a card up front.
         Payments are handled by Stripe. When you start a trial or subscribe, Stripe collects your email and, if you add one, your
         card. Your card number goes to Stripe, never to us. We keep your subscription status, plan, trial and renewal dates, and
         whether a promo code was used, so we know what to unlock. Stripe&apos;s privacy policy is at{" "}

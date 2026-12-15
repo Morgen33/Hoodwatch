@@ -22,7 +22,7 @@ Open a Space on x.com and a small Tapped In panel counts the emoji reactions as 
 
 What you get:
 • Live emoji counts in the panel while you host. Free.
-• On the Tapped In plan ($12/month, 14-day free trial, no card to start): who reacted and with what (feed and leaderboard), a giveaway picker that draws from the people who reacted, and a shareable card for your top reactors. On your dashboard: listener counts over time, regulars across Spaces, and optional wallet allowlists.
+• On the Tapped In plan ($10/month, 14-day free trial, no card to start): who reacted and with what (feed and leaderboard), a giveaway picker that draws from the people who reacted, and a shareable card for your top reactors. On your dashboard: listener counts over time, regulars across Spaces, and optional wallet allowlists.
 • Works with the reactions X shows in the Space, including the heart colours in X's newer Spaces.
 
 How it works:
