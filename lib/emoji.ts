@@ -195,7 +195,7 @@ function isLikelyEmoji(s: string): boolean {
 /** Fully-qualified form, or null if this is not an emoji grapheme. */
 export function normalizeEmoji(input: string | null | undefined): string | null {
   if (input == null) return null;
-  const t = String(input).trim().replace(/\s+/g, "");
+  const t = String(input).trim().replace(/\s+/g, "").replace(/\u2665\uFE0E?/g, "\u2764\uFE0F"); // ♥ -> ❤️
   if (!t) return null;
   const segs = graphemes(t).map(qualify);
   const good = segs.filter(isLikelyEmoji);
@@ -254,8 +254,8 @@ export function uniqueEmojis(list: string[]): string[] {
 }
 
 
-/** Official X Spaces reaction bar (May 2024+): these ten, no 🔥. */
-export const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"] as const;
+/** X Spaces reactions: the May 2024+ ten, plus the heart colours X's new Spaces UI (Dec 2026) offers. Still no 🔥. */
+export const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋", "❤️", "🧡", "💛", "💚", "💙", "🤎", "🖤", "🩷"] as const;
 
 /**
  * Fold skin-tone modifiers into the base emoji for giveaway scoring.

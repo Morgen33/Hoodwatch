@@ -53,13 +53,13 @@ const send = (w, type, data) => w.dispatchEvent(new w.MessageEvent('message', { 
     // reaction picker buttons are not an animation
     t.hw._domProcess(t.d.getElementById('picker'));
     await wait(2300);
-    ok(t.st().count === 0, 'sidebar 🧡/💜/😂, timeline, flags, 🧡 ❤️ 🔥 and picker buttons: nothing counted (count=' + t.st().count + ')');
-    ok(![...t.st().emojiTotals.keys()].some(e => /🧡|🇫🇷|🇨🇦/.test(e)), 'no 🧡 or flags on the emoji board');
+    ok(t.st().count === 2 && t.st().emojiTotals.get('🧡') === 1 && t.st().emojiTotals.get('❤️') === 1, 'sidebar 🧡/💜/😂, timeline, flags, 🔥 and picker buttons: nothing counted; 🧡 and ❤️ animated inside the panel do count (count=' + t.st().count + ')');
+    ok(![...t.st().emojiTotals.keys()].some(e => /🇫🇷|🇨🇦|🔥/.test(e)), 'no flags or 🔥 on the emoji board');
   }
   // 2. reactions inside the panel count: 💜, and a skin-tone 👍🏽 folds into 👍
   {
     const t = setup();
-    t.d.body.insertAdjacentHTML('beforeend', PANEL);
+    t.d.body.insertAdjacentHTML('beforeend', PANEL.replace('<div id="anim"></div>', '<div id="anim"></div><a href="/i/spaces/1SyncSpace001">open</a>'));
     t.hw._panelTick(true);
     const anim = t.d.getElementById('anim');
     const a = t.d.createElement('span'); a.textContent = '💜'; anim.appendChild(a);
@@ -70,7 +70,9 @@ const send = (w, type, data) => w.dispatchEvent(new w.MessageEvent('message', { 
     ok(tot.get('💜') === 1, '💜 in the panel counts');
     ok(tot.get('👍') === 1 && ![...tot.keys()].includes('👍🏽'), 'skin-tone 👍🏽 counts as 👍');
     ok(t.st().count === 2, 'two reactions counted, nothing else (count=' + t.st().count + ')');
-    ok(types(t.posted, 'reaction').length === 0, 'screen-seen reactions are not sent to the dashboard');
+    await wait(7000);
+    const sent = types(t.posted, 'reaction');
+    ok(sent.length === 2 && sent.every(x => x.room && x.src === 'screen'), 'v1.25: screen-seen reactions are sent to the dashboard for the joined Space (' + JSON.stringify(sent.map(x => x.emoji)) + ')');
   }
   // 3. id from React data (fake fiber)
   function types(posted, k) { return posted.filter(p => p.type === k).map(p => p.data); }

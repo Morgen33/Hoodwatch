@@ -16,13 +16,21 @@ const COLOR: Record<string, string> = {
   "👍": "#7bd88f",
   "👎": "#9aa0b4",
   "👋": "#e45bd0",
+  "💚": "#22c55e",
+  "❤️": "#ef4444",
+  "🧡": "#fb923c",
+  "💛": "#fde047",
+  "💙": "#3b82f6",
+  "🤎": "#a16207",
+  "🖤": "#52525b",
+  "🩷": "#f9a8d4",
 };
 const OTHER = "#6b4a52";
 const INK = "#1a0408";
 
 export type MixSpace = { id: string; title: string | null; space_id: string; started_at: string; total: number; emojis: Map<string, number> };
 
-/** Fold skin tones etc. into the base reaction; anything outside the official ten becomes "other". */
+/** Fold skin tones etc. into the base reaction; anything outside the official set becomes "other". */
 function bucket(emojis: Map<string, number>) {
   const out = new Map<string, number>();
   let other = 0;
