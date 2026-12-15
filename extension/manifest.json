@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tapped In",
-  "version": "1.25.1",
+  "version": "1.25.2",
   "description": "See who's reacting in your X Spaces. Syncs reactions to your Tapped In dashboard.",
   "permissions": [
     "storage"
@@ -17,11 +17,15 @@
     "default_popup": "popup.html",
     "default_title": "Tapped In",
     "default_icon": {
-      "128": "icon128.png"
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
     }
   },
   "icons": {
-    "128": "icon128.png"
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   },
   "content_scripts": [
     {

@@ -1,52 +1,97 @@
-# Chrome Web Store listing — copy & checklist
+# Tapped In — Chrome Web Store listing
 
-Upload: `tappedin-extension-store.zip` (manifest at the zip root — rebuild with `npm run zip-extension`).
+Prepared Dec 15, 2026 for extension v1.25.2. The store upload is the extension/ files with manifest.json at the zip root (the icons are written to extension/icons/ by `npm run decode-extension-zip`). Image assets (icons, screenshots, promo tile) are not stored in this repo because GitHub's file tools can't push binaries; the icon source is extension/icons/icon.svg.
 
-## Name
-Tapped In — X Spaces reactions tracker
+## Store listing
 
-## Summary (132 chars max)
-See who's reacting in your X Spaces. Live leaderboards, fair giveaways, regulars and wallet allowlists for hosts.
+**Name:** Tapped In
 
-## Category
-Social & Communication
+**Short description (≤132 chars):**
+See who's reacting in your X Spaces. Syncs reactions to your Tapped In dashboard.
+(81 characters, same as the manifest description)
 
-## Description
-Tapped In shows X Space hosts who's actually engaging in the room.
+**Category:** Social & Communication
 
-Join your Space on x.com and Tapped In catches every emoji reaction by account and syncs it to your dashboard:
+**Language:** English
 
-• Live leaderboard: who's reacting, and with what
-• Provably fair giveaways: "drop a 🔥 to enter" and draw a winner from real reactors, with a public seed anyone can verify
-• Regulars: see who shows up Space after Space, and who's new tonight
-• "When it popped off": reactions and listener count over time
-• Wallet allowlists: engaged listeners sign in with X and submit a Solana or Ethereum wallet; export in one click
-• Recap card: a shareable image thanking your top reactors
-• Public results page: share a link to the final leaderboard when your Space ends
+**Full description:**
+
+Tapped In shows X Space hosts who is actually engaging in the room.
+
+Open a Space on x.com and a small Tapped In panel counts the emoji reactions as they happen. If you save a Tapped In key in the extension, the reactions also sync to your own Tapped In dashboard, so you can look at them after the Space ends.
+
+What you get:
+• Live emoji counts in the panel while you host. Free.
+• On the Tapped In plan ($12/month, 14-day free trial, no card to start): who reacted and with what (feed and leaderboard), a giveaway picker that draws from the people who reacted, and a shareable card for your top reactors. On your dashboard: listener counts over time, regulars across Spaces, and optional wallet allowlists.
+• Works with the reactions X shows in the Space, including the heart colours in X's newer Spaces.
 
 How it works:
-1. Sign in with X at tappedin-spaces.vercel.app
-2. Generate your key under Extension and paste it into the Tapped In popup
-3. Open any Space on x.com. The Tapped In panel pops up and starts counting on its own
+1. Sign in with X at tappedin.fun and copy your key from the Extension page.
+2. Click the Tapped In icon in Chrome's toolbar, paste the key and press Save key.
+3. Open a Space on x.com. The panel appears and starts counting.
 
-Tapped In only reads reactions already visible to everyone in the Space. It never posts, reacts, or sends anything into a Space, and it only runs on x.com.
+What it reads and what it doesn't: the extension only runs on x.com and twitter.com, and only reads what X already shows everyone in the Space: reactions, who sent them, the Space's title and host, and listener counts. It never posts, reacts or sends anything into a Space for you. It doesn't read your DMs, timeline or passwords. Without a key, nothing leaves your browser. Full details: https://tappedin.fun/privacy
 
-## Privacy policy URL
-https://tappedin-spaces.vercel.app/privacy
+Tapped In is not affiliated with X Corp.
 
-## Single purpose (for the review form)
-Records emoji reactions and listener counts in X Spaces the user is listening to, and syncs them to the user's own Tapped In dashboard.
+(If you want to trim this, the first two paragraphs plus "What it reads" are enough.)
 
-## Permission justifications
-- **storage**: saves the user's Tapped In key locally.
-- **host permission (supabase.co)**: sends the Space's reactions to the user's Tapped In account.
-- **host permission (pscp.tv)**: X's own Spaces chat servers. Lets the extension read the Space's chat (reactions) with the chat access X issued to the signed-in user, when x.com's page can't. Read-only.
-- **content script on x.com / twitter.com (and X's own Spaces domains pscp.tv / periscope.tv, inside X's embedded frames)**: reads Space reaction events while the user is in a Space. Read-only; never sends anything. When X's page doesn't open the Space chat itself, the extension's background opens the same read-only chat connection using the chat access X already issued to the signed-in user, and only listens.
+**Single purpose statement (review form):**
+Count emoji reactions and listener numbers in X Spaces the user is in, show them in an on-page panel, and, if the user saves their Tapped In key, sync them to the user's own Tapped In dashboard.
 
-## Data usage disclosures (tick these)
-- Collects: "Website content" (reactions shown in the Space), "Authentication information" (the Tapped In key, stored locally)
-- Not sold, not used for unrelated purposes, not used for creditworthiness
+**Privacy policy URL:** https://tappedin.fun/privacy
+**Homepage URL:** https://tappedin.fun
+**Support URL:** https://tappedin.fun/support
+**Contact email:** igottaguyoh@gmail.com (the one on the site today; see "Needs Morgen" below)
 
-## Assets
-- Screenshots (1280×800) and small promo tile (440×280): `store-assets/`
-- Icon 128×128: `extension/icon128.png` (already inside the zip)
+**Assets:** icon 128×128, three 1280×800 screenshots and a 440×280 small promo tile were made with the real panel and the live site, with invented sample accounts clearly labelled on the images. Keep that label.
+
+## Permissions (manifest v3)
+
+**storage**
+Saves the user's Tapped In key and the last plan answer inside the extension, so the key survives a browser restart. Nothing else is stored with it.
+
+**Host permission: https://gyspxodpxmpzxwskrbia.supabase.co/\***
+Tapped In's database endpoint. The extension's background service worker sends the Space's reactions, listener counts and participant list there (only when the user has saved a key), using the user's key as the credential.
+
+**Host permission: https://\*.pscp.tv/\***
+X's own Spaces chat servers. On x.com the Space's reactions travel over a chat connection that X's page sometimes doesn't expose to the extension. When that happens the extension's background opens the same read-only connection, using the chat access X already issued to the signed-in user, and requests chat history. It only listens; it sends no messages. The access code stays in memory and is never sent to Tapped In.
+
+**Content script on https://x.com/\* and https://twitter.com/\* (hook.js, runs in the page's own context at document_start)**
+This is where the reading happens. It has to run in the page's context and early, because X's Space reactions arrive through the page's own network connections and the extension has to watch them (read-only) before X's code starts them. It also draws the on-page panel. It reads nothing outside Spaces and sends nothing to X.
+
+**Content script on https://x.com/\* and https://twitter.com/\* (bridge.js, isolated world)**
+Relays messages between the page script and the background service worker, which is the only part that talks to Tapped In.
+
+(The manifest has no "tabs", "cookies", "clipboardRead", "webRequest", "scripting" or "<all_urls>" permissions.)
+
+**Remote code:** none. All JavaScript is in the package. The plan check at tappedin.fun/api/extension/plan returns JSON only.
+
+## Things in the code worth knowing before review
+
+1. **Reads one cookie value.** hook.js reads x.com's `twid` cookie to get the user's own numeric account ID, so their own reactions can be recognised (X doesn't echo those back). It reads no other cookie. This is disclosed in the privacy policy.
+2. **Patches WebSocket, XMLHttpRequest and fetch in the x.com page** to watch (read-only) X's Space traffic. This is the part a reviewer is most likely to ask about. It is not obfuscated (hook.js is readable, about 2,500 lines) and nothing from it is sent anywhere except the Space data listed above.
+3. **Hard-coded Supabase publishable key** in background.js. It's the public client key. The per-user Tapped In key is what authorises writes.
+
+## Data usage disclosure (the "Privacy practices" tab)
+
+**Does the extension collect or use any of these? Tick:**
+- ☑ **Personally identifiable information** — X handles, display names, profile picture links and X user IDs of the people in a Space (reactors, speakers, listeners X lists) and of the host.
+- ☑ **Authentication information** — the user's Tapped In key (stored locally, sent to Tapped In to authorise syncing).
+- ☑ **Website content** — reaction emoji, Space titles/IDs and listener counts read from the x.com page.
+
+**Leave unticked:** Health information; Financial and payment information (payments happen on tappedin.fun through Stripe, not in the extension); Personal communications (the extension reads reactions only, not chat message text); Location; Web history; User activity (it doesn't record the user's own clicks, scrolling or typing).
+
+Judgement call: the extension does watch X's network traffic inside x.com to read Space data. I read "User activity" as being about the user's own behaviour, so I left it off. If the review team reads it the other way, ticking it is harmless and the policy already describes everything.
+
+**Certifications (tick all three):**
+- ☑ I do not sell or transfer user data to third parties, outside of the approved use cases. (Supabase, Vercel and Stripe are the providers that run the service.)
+- ☑ I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
+- ☑ I do not use or transfer user data to determine creditworthiness or for lending purposes.
+
+## Review risk, plainly
+
+- **Most likely to slow review:** the content script that patches WebSocket/XHR/fetch on x.com, plus using X's chat access code from the background (needs the `*.pscp.tv` host permission). Neither can be dropped without losing the extension's main job. The second one (background chat connection and the pscp.tv permission) is a fallback for when X's page won't expose the chat; dropping it is possible but would leave some Spaces uncounted.
+- **Probably droppable:** the Supabase host permission. Supabase answers cross-origin preflight requests with `access-control-allow-origin: *` and allows the headers we send (I checked with a test request), and the plan check to tappedin.fun already works without any host permission. It needs a real-browser test before removing, so I left it in.
+- **Droppable:** `twitter.com` in the content script matches (X redirects to x.com). Fewer hosts looks better to reviewers. Not changed.
+- **Listing mismatches to avoid:** don't claim "no data leaves your browser" (it does, when a key is saved), and keep the "not affiliated with X Corp." line.

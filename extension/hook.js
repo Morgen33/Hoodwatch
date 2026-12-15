@@ -2,11 +2,11 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.25.1");
+  console.log("[TappedIn] loaded v1.25.2");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.25.1";
+  const VERSION = "tappedin-1.25.2";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";

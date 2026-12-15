@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Built from extension-dist/ during prebuild. Do not commit the binary.
 /public/tappedin-extension.zip
+
+# generated from extension/icons/*.png.b64 by scripts/decode-extension-zip.js
+/extension/icons/*.png

@@ -348,7 +348,7 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
     Object.assign(FakeWS, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
     dom.window.WebSocket = FakeWS;
     dom.window.eval(src);
-    ok(got.some((l) => l.includes('[TappedIn] loaded v1.25.1')), 'startup console.log is [TappedIn] loaded v1.25.1');
+    ok(got.some((l) => l.includes('[TappedIn] loaded v1.25.2')), 'startup console.log is [TappedIn] loaded v1.25.2');
     ok(!!dom.window.document.querySelector('[data-tappedin]'), 'panel mounts even when body is empty-ish at start');
   }
 
