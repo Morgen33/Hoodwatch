@@ -2,11 +2,11 @@
 // Read-only: it never sends anything into the Space. Events are handed to bridge.js via postMessage.
 (function () {
   "use strict";
-  console.log("[TappedIn] loaded v1.25.0");
+  console.log("[TappedIn] loaded v1.25.1");
   if (window.__hoodwatch) { console.log("[TappedIn] already running — refresh the tab if you just updated the extension"); return; }
 
   const TAG = "__hoodwatch__";
-  const VERSION = "tappedin-1.25.0";
+  const VERSION = "tappedin-1.25.1";
 
   // ---------- debug (toggle in the panel, or __hoodwatch.debug(true) in the console) ----------
   const DEBUG_KEY = "tappedin-debug";
@@ -2337,6 +2337,14 @@
       } catch { /* ignore */ }
     }
   }
+  // v1.25.1: a link to the dashboard, styled like the pill buttons. It's a link, so dragging (which ignores
+  // clicks on links) and double-click reset keep working.
+  const siteLink = () => h("a", { href: "https://tappedin.fun/dashboard", target: "_blank", rel: "noopener noreferrer", "data-tisite": "1",
+    title: "Open your Tapped In dashboard in a new tab", draggable: "false",
+    onpointerdown: (e) => e.stopPropagation(), onmousedown: (e) => e.stopPropagation(),
+    style: { display: "inline-block", background: "#1b1b21", color: "#ededf0", border: "1px solid #26262e", textDecoration: "none",
+      borderRadius: "7px", padding: "3px 9px", fontSize: "11px", fontWeight: "600", cursor: "pointer", marginRight: "4px", whiteSpace: "nowrap" } }, "open dashboard ↗");
+
   function renderInner() {
     const pill = isPill();
     root.setAttribute("data-mode", pill ? "pill" : "open");
@@ -2359,7 +2367,8 @@
           spaceDetected() && !pill ? btn(isGrown() ? "shrink" : "grow", toggleGrow) : null,
           spaceDetected() || pos || size ? btn("reset", resetLayout) : null,
           spaceDetected() ? btn(state.min ? "+" : "–", () => { state.min = !state.min; render(); }) : null,
-          !spaceDetected() || (panelPresent() && !state.room) ? btn("copy debug", copyDebug) : null)),
+          !spaceDetected() || (panelPresent() && !state.room) ? btn("copy debug", copyDebug) : null,
+          !spaceDetected() ? siteLink() : null)),
       statusEl,
       detailEl,
     ].filter(Boolean));
