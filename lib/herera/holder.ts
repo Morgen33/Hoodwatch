@@ -70,3 +70,12 @@ export async function refreshHolder(userId: string) {
   );
   return { held: counted, plan };
 }
+
+/** Billing-page visits re-check the chain, but not more than once every 10 minutes per account (the daily cron and linking always do a full check). */
+export async function refreshHolderIfStale(userId: string, maxAgeMs = 10 * 60_000) {
+  const db = admin();
+  const { data } = await db.from("her_era_wallets").select("last_checked_at").eq("user_id", userId);
+  if (!data?.length) return null;
+  const fresh = data.every((w) => w.last_checked_at && Date.now() - +new Date(w.last_checked_at as string) < maxAgeMs);
+  return fresh ? null : refreshHolder(userId);
+}

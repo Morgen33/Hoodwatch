@@ -10,7 +10,7 @@ import { TrialNotice } from "@/components/billing/TrialNotice";
 import { LocalTime } from "@/components/LocalTime";
 import { HerEraPanel } from "@/components/herera/HerEraPanel";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { refreshHolder } from "@/lib/herera/holder";
+import { refreshHolderIfStale } from "@/lib/herera/holder";
 import { HER_ERA, HOLD_TO_UNLOCK } from "@/lib/herera/config";
 
 export const metadata = { title: "Plan & billing — Tapped In" };
@@ -73,7 +73,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
   const { supabase, user } = await getUser();
   // Re-check holdings on every billing visit so access drops as soon as they sell, not just on the daily cron.
   if (user && createAdminClient()) {
-    await refreshHolder(user.id).catch((e) => console.error("holder refresh failed", e instanceof Error ? e.message : e));
+    await refreshHolderIfStale(user.id).catch((e) => console.error("holder refresh failed", e instanceof Error ? e.message : e));
   }
 
   const [e, { data: profile }] = await Promise.all([

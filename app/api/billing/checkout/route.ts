@@ -22,7 +22,8 @@ import { allow, clientIp } from "@/lib/ratelimit";
 // mode=now ("Subscribe now — $12/month") opens the same Checkout with no trial, so the first month is paid today. Promo
 // codes still work there. If the person is already in a trial, mode=now opens a setup-mode Checkout to save a card, and
 // finishPayNow() ends the trial on that same subscription so the first month is charged once.
-// Accepts POST (the billing page's forms) and GET (so "Start free trial" can carry through X sign-in and land here).
+// POST starts checkout. GET never changes anything: signed out it goes to X sign-in and comes back; signed in it shows a one-button
+// confirm page that POSTs (so "Start free trial" can carry through X sign-in, and no link or image on another site can start a checkout).
 
 const PER_USER = { max: 8, windowSeconds: 60 * 60 };
 const PER_IP = { max: 20, windowSeconds: 60 * 60 };
@@ -134,11 +135,32 @@ async function start(req: Request, input: { promo: string; mode: string }) {
 }
 
 export async function POST(req: Request) {
+  const origin = req.headers.get("origin");
+  if (origin && origin !== new URL(req.url).origin) return new Response("Bad origin", { status: 403 });
   const form = await req.formData().catch(() => null);
   return start(req, { promo: String(form?.get("promo") ?? form?.get("code") ?? ""), mode: String(form?.get("mode") ?? "") });
 }
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
-  return start(req, { promo: q.get("promo") ?? "", mode: q.get("mode") ?? "" });
+  const promo = (q.get("promo") ?? "").slice(0, 64);
+  const mode = q.get("mode") ?? "";
+  const origin = new URL(req.url).origin;
+  const { user } = await getUser();
+  if (!user) {
+    const next = new URLSearchParams();
+    if (promo) next.set("promo", promo);
+    if (mode === "now") next.set("mode", "now");
+    const to = `/api/billing/checkout${next.toString() ? `?${next}` : ""}`;
+    return NextResponse.redirect(`${origin}/?signin=1&next=${encodeURIComponent(to)}#pricing`, 303);
+  }
+  const label = mode === "now" ? "Continue to checkout" : "Continue";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tapped In: continue</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#160509;color:#f8f2ef;font:16px system-ui,sans-serif}main{max-width:26rem;padding:2rem;text-align:center}button{background:#f2a39a;color:#160509;border:0;border-radius:999px;padding:.8rem 1.6rem;font-weight:700;font-size:1rem;cursor:pointer}p{color:#c3a9a6}</style></head>
+<body><main><h1>Tapped In</h1><p>${mode === "now" ? "Subscribe now: $12/month, billed through Stripe." : "Start your 14-day free trial. No card needed."}${promo ? " Your promo code is filled in." : ""}</p>
+<form method="post" action="/api/billing/checkout"><input type="hidden" name="promo" value="${esc(promo)}"><input type="hidden" name="mode" value="${esc(mode)}"><button type="submit">${label}</button></form>
+<p><a style="color:#f2a39a" href="/dashboard/billing">Back to Plan &amp; billing</a></p></main></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
