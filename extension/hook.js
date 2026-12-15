@@ -494,6 +494,7 @@
     const aliased = mapAlias(t);
     if (aliased) t = aliased;
     t = t.replace(/\s+/g, "");
+    t = t.replace(/\u2665\uFE0E?/g, "\u2764\uFE0F"); // ♥ / ♥︎ / ♥️ -> ❤️
     if (!t) return null;
     const segs = graphemes(t).map(qualify);
     const good = segs.filter(isLikelyEmoji);
@@ -1012,7 +1013,17 @@
     } else {
       r.dom = true;
       domCounted.push({ r, t: now });
-      // DOM-detected reactions stay in the panel only: they are never sent to the dashboard
+      // v1.25: on-screen reactions now sync too. In the new Spaces UI they are the only reactions we see.
+      // Wait out the window in which a chat event for the same reaction could replace this one, so it isn't saved twice.
+      setTimeout(() => {
+        try {
+          if (!domCounted.some((d) => d.r === r)) return; // replaced by the chat event, which was sent instead
+          const room = state.room || urlRoom();
+          if (!room) { ring(diag.domLog, { t: hhmmss(), emoji: r.emoji, why: "not synced: Space id unknown" }, 40); return; }
+          post("reaction", { room, ts: r.ts, emoji: r.emoji, username: r.username || null, displayName: r.displayName || null, userId: r.userId || null, src: "screen" });
+          diag.domStats.synced = (diag.domStats.synced || 0) + 1;
+        } catch { /* ignore */ }
+      }, 6500);
     }
     state.count++;
     state.feed.unshift(r); if (state.feed.length > 150) state.feed.pop();
@@ -1477,7 +1488,7 @@
       else if (el.closest && el.closest(NOT_ANIMATION)) why = "inside a button, link or menu";
       if (why) { dlog("DOM reject:", why, c.emoji); diag.domStats.rejects[why] = (diag.domStats.rejects[why] || 0) + 1; ring(diag.domLog, { t: hhmmss(), emoji: String(c.emoji).slice(0, 8), why }, 40); continue; }
       const now = Date.now();
-      // only X's 10 Space reactions; skin tones fold into the base. Any heart other than 💜 is dropped.
+      // only X's Space reactions (the old 10 plus the heart colours); skin tones fold into the base. 🤍 🩵 🩶 are dropped.
       const e = baseEmoji(normalizeEmoji(c.emoji) || c.emoji);
       if (!SPACE_REACTIONS.includes(e)) { dlog("DOM reject: not one of X's Space reactions", c.emoji); diag.domStats.rejects["not an official reaction"] = (diag.domStats.rejects["not an official reaction"] || 0) + 1; ring(diag.domLog, { t: hhmmss(), emoji: String(c.emoji).slice(0, 8), why: "not an official reaction" }, 40); continue; }
       const prev = domSeen.get(el);
@@ -1544,7 +1555,9 @@
   }
 
 
-  const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋"];
+  // X's Space reactions: the old ten plus the heart colours X's new Spaces tray offers (Dec 2026). Morgen confirmed the tray
+  // has no 🤍 🩵 🩶. Only counted inside the Space panel, so hearts in names or the sidebar are still ignored.
+  const SPACE_REACTIONS = ["😂", "😲", "😢", "💜", "💯", "👏", "✊", "👍", "👎", "👋", "❤️", "🧡", "💛", "💚", "💙", "🤎", "🖤", "🩷"];
 
   /** Fold skin-tone modifiers for giveaway scoring only. 👏🏽 and 👏 both become 👏. Board keys stay distinct. */
   function baseEmoji(input) {
@@ -2015,9 +2028,15 @@
     setInterval(kick, 1000);
   }
 
+  let lastBeat = 0;
   function checkSpace() {
     attachPanel();
     try { panelTick(!!(panel.el && !panel.el.isConnected)); } catch (e) { dlog("panel tick error", e); }
+    // v1.25: heartbeat while we're in the Space, so the dashboard doesn't call a quiet Space "ended".
+    try {
+      const room = state.room || urlRoom();
+      if (room && spaceDetected() && Date.now() - lastBeat > 60000) { lastBeat = Date.now(); post("heartbeat", { room }); }
+    } catch { /* ignore */ }
     panelHealth();
     const now = spaceDetected();
     if (now !== lastSpaceSeen) {

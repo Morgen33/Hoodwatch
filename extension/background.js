@@ -131,7 +131,7 @@ const buffers = new Map();
 let timer = null;
 
 function buf(room) {
-  if (!buffers.has(room)) buffers.set(room, { title: null, reactions: [], occupancy: [], names: new Map(), participants: new Map(), ended: false, tabs: new Set() });
+  if (!buffers.has(room)) buffers.set(room, { title: null, reactions: [], occupancy: [], names: new Map(), participants: new Map(), ended: false, tabs: new Set(), beat: false });
   return buffers.get(room);
 }
 
@@ -148,6 +148,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const { room: _room, ...d } = msg.data;
   if (msg.type === "join") { b.joined = true; b.title = d.title || b.title; b.ended = false; b.dirty = true; }
   if (msg.type === "reaction") { b.joined = true; b.reactions.push(d); }
+  if (msg.type === "heartbeat") { b.beat = true; schedule(); } // keeps last activity fresh while you are in the Space
   if (msg.type === "occupancy") {
     b.joined = true;
     // keep at most one sample every 15s
@@ -182,7 +183,7 @@ async function flush() {
   timer = null;
   const { hwKey } = await chrome.storage.local.get("hwKey");
   for (const [room, b] of buffers) {
-    const hasWork = b.reactions.length || b.occupancy.length || b.names.size || b.ended || b.dirty || b.metaDirty || b.participants.size;
+    const hasWork = b.reactions.length || b.occupancy.length || b.names.size || b.ended || b.dirty || b.metaDirty || b.participants.size || b.beat;
     if (!hasWork) continue;
     // only Spaces you actually joined get a row; stray meta/names for other Spaces are dropped
     if (!b.joined) continue;
@@ -203,6 +204,7 @@ async function flush() {
         }),
       });
       if (res.ok) {
+        b.beat = false;
         b.dirty = false;
         b.metaDirty = false;
         if (occupancy.length) b.lastOcc = occupancy[occupancy.length - 1];

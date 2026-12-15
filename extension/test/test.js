@@ -257,7 +257,8 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
     const e = t.d.createElement('div'); e.textContent = '💯'; c.appendChild(e);
     await wait(2200);
     ok(t.st().count === 1 && t.st().board.get('dora') && t.st().feed[0].dom === true, 'DOM fallback counts a reaction when the socket yields nothing');
-    ok(types(t.posted, 'reaction').length === 0, 'DOM-detected reactions are NOT sent to the dashboard');
+    await wait(7000);
+    ok(types(t.posted, 'reaction').length === 1 && types(t.posted, 'reaction')[0].emoji === '💯', 'v1.25: DOM-detected reactions ARE sent to the dashboard (after the dedupe window)');
     const i = t.d.createElement('img'); i.alt = '😂'; c.appendChild(i);
     await wait(2200);
     ok(t.st().board.get('dora').emojis['😂'] === 1 && t.st().count === 2, 'img alt (twemoji) detected too');
@@ -443,14 +444,14 @@ const types = (posted, t) => posted.filter(p => p.type === t).map(p => p.data);
     ok(t.hw._countToward({ "❤": 1, "❤️": 2 }, "❤️") === 3, "countToward sums heart variants");
 
     const official = t.hw.SPACE_REACTIONS;
-    ok(official.join(" ") === "😂 😲 😢 💜 💯 👏 ✊ 👍 👎 👋", "official Space reactions are the ten from the picker, no 🔥");
+    ok(official.join(" ") === "😂 😲 😢 💜 💯 👏 ✊ 👍 👎 👋 ❤️ 🧡 💛 💚 💙 🤎 🖤 🩷", "Space reactions are the old ten plus the heart colours X's new tray offers, no 🔥");
     const choices0 = t.hw._giveawayChoices();
     ok(choices0.join(" ") === official.join(" ") && !choices0.includes("🔥"), "quick-picks start as the official ten, no 🔥");
     t.st().emojiTotals.set("🔥", 4);
     t.st().emojiTotals.set("👏🏽", 2);
     t.st().emojiTotals.set("❤️", 1);
     const choices = t.hw._giveawayChoices();
-    ok(choices.slice(0, 10).join(" ") === official.join(" "), "official ten stay first");
+    ok(choices.slice(0, official.length).join(" ") === official.join(" "), "the official set stays first");
     ok(choices.includes("🔥") && choices.includes("❤️") && !choices.includes("👏🏽"), "🔥 and ❤️ appear when in the data; clap variant is folded to 👏 and not duplicated");
 
     t.st().board.set("alice", { username: "alice", displayName: "Alice", total: 5, emojis: { "👏": 2 } });
