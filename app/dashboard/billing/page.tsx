@@ -3,6 +3,7 @@ import { getEntitlement } from "@/lib/billing/entitlements";
 import { getStripe } from "@/lib/billing/stripe";
 import { finishPayNow, syncSubscription } from "@/lib/billing/sync";
 import { CODE_MESSAGES, type CodeProblem } from "@/lib/billing/codes";
+import { billingStatusNote, checkoutCoveredByCode } from "@/lib/billing/copy";
 import { FREE_FEATURES, FREE_SPACE_LIMIT, LIVE_STATUSES as LIVE, PAID_FEATURES, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
 import { PlanButton, PortalButton, SubscribeNowButton } from "@/components/billing/PlanButton";
 import { ConnectExtension } from "@/components/billing/ConnectExtension";
@@ -14,17 +15,6 @@ import { refreshHolderIfStale } from "@/lib/herera/holder";
 import { HER_ERA, HOLD_TO_UNLOCK } from "@/lib/herera/config";
 
 export const metadata = { title: "Plan & billing — Tapped In" };
-
-const NOTES: Record<string, string> = {
-  success: "You're in. Everything is unlocked, and nothing has been charged.",
-  paid: "You're subscribed. Your first month is paid, and everything stays unlocked.",
-  free: "You're in. Your promo code covers it, so there's nothing to pay.",
-  code: "You're in. Your promo code covers it, so there's nothing to pay.",
-  canceled: "No problem, nothing was charged. Your plan didn't change.",
-  already: "You already have the plan. Use Manage billing to add a card or cancel.",
-  not_configured: "Payments aren't switched on yet. Check back soon.",
-  error: "Stripe didn't take that. Nothing was charged. Try again in a minute.",
-};
 
 function Tick() {
   return <span style={{ color: "var(--accent)" }} aria-hidden>✦</span>;
@@ -40,14 +30,22 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
   const codeError = codeProblem && codeProblem in CODE_MESSAGES ? CODE_MESSAGES[codeProblem as CodeProblem] : null;
 
   // Coming back from Checkout: copy the new subscription over right away instead of waiting for the webhook.
+  // checkout=paid is also where a free promo code returns (that Checkout has no trial). Remember when the code
+  // covered the charge, so the banner doesn't say the month was paid.
+  let coveredByFreeCode = false;
   if ((checkout === "success" || checkout === "free" || checkout === "paid") && sessionId) {
     const stripe = getStripe();
     const { user } = await getUser();
     if (stripe && user) {
       try {
         const s = await stripe.checkout.sessions.retrieve(sessionId);
-        if (s.client_reference_id === user.id && s.mode === "subscription" && s.subscription) {
-          await syncSubscription(stripe, typeof s.subscription === "string" ? s.subscription : s.subscription.id, user.id);
+        if (s.client_reference_id === user.id) {
+          // A discount that brought this Checkout to $0 is a covered code, even if the subscription row hasn't landed yet.
+          if (checkout === "paid" && checkoutCoveredByCode(s)) coveredByFreeCode = true;
+          if (s.mode === "subscription" && s.subscription) {
+            const synced = await syncSubscription(stripe, typeof s.subscription === "string" ? s.subscription : s.subscription.id, user.id);
+            if (checkout === "paid" && synced.ok && "row" in synced && synced.row?.free_code) coveredByFreeCode = true;
+          }
         }
       } catch (e) {
         console.error("post-checkout sync failed", e instanceof Error ? e.message : e);
@@ -82,19 +80,13 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
       ? supabase.from("profiles").select("ingest_token_hash, extension_seen_at").eq("id", user.id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
-  const note = payNowFailed
-    ? "Stripe didn't finish saving that card. Nothing was charged. Try \"Pay now\" again in a minute."
-    : checkout === "paid"
-      ? NOTES.paid
-      : sp.card === "added"
-      ? "Card added. Your plan carries on when the trial or code ends."
-      : checkout
-        ? NOTES[checkout]
-        : sp.portal === "none"
-          ? "You don't have a subscription to manage yet."
-          : sp.portal === "error"
-            ? "Couldn't open the billing portal. Try again in a minute."
-            : null;
+  const note = billingStatusNote({
+    payNowFailed,
+    checkout,
+    coveredByFreeCode,
+    card: typeof sp.card === "string" ? sp.card : null,
+    portal: typeof sp.portal === "string" ? sp.portal : null,
+  });
   const live = LIVE.includes(e.status ?? "");
   const unlocked = e.billedPlan !== "free";
   const justUnlocked = unlocked && (checkout === "success" || checkout === "free" || checkout === "code");
