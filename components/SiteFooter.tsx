@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Wordmark } from "@/components/Wordmark";
 import { HER_ERA, NW3WD } from "@/lib/herera/config";
 
-export const CONTACT_EMAIL = "igottaguyoh@gmail.com";
+export const CONTACT_EMAIL = "333morgen@gmail.com";
 
 /** The footer on every public page. */
 export function SiteFooter() {

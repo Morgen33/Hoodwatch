@@ -42,7 +42,7 @@ Count emoji reactions and listener numbers in X Spaces the user is in, show them
 **Privacy policy URL:** https://tappedin.fun/privacy
 **Homepage URL:** https://tappedin.fun
 **Support URL:** https://tappedin.fun/support
-**Contact email:** igottaguyoh@gmail.com (the one on the site today; see "Needs Morgen" below)
+**Contact email:** 333morgen@gmail.com
 
 **Assets:** icon 128×128, three 1280×800 screenshots and a 440×280 small promo tile were made with the real panel and the live site, with invented sample accounts clearly labelled on the images. Keep that label.
 
