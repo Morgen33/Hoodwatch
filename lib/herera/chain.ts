@@ -1,21 +1,23 @@
-import { createPublicClient, http, parseAbi, parseAbiItem, type Address } from "viem";
+import { createPublicClient, http, parseAbi, type Address } from "viem";
 import { mainnet } from "viem/chains";
 import { HER_ERA, isTeamWallet } from "./config";
+import { assertHeldMatchesBalance, ownerScanRanges, tokensOwnedBy, type HeldToken } from "./owners";
 
-// Reads go to a public Ethereum RPC. Listing a wallet's tokens needs eth_getLogs over the whole collection,
-// which most free endpoints cap at a few thousand blocks, so that uses a separate URL that allows it. Both can be overridden.
+export type { HeldToken };
+
+// One public Ethereum endpoint for every read. Listing a wallet's tokens used to scan every
+// Transfer since the contract launched, which public endpoints reject (archive cap, or a few
+// thousand blocks without a paid key). `ownersInRange` reads current owners with a normal call.
 const READ_RPC = process.env.HER_ERA_RPC_URL || "https://ethereum-rpc.publicnode.com";
-const LOGS_RPC = process.env.HER_ERA_LOGS_RPC_URL || process.env.HER_ERA_RPC_URL || "https://mainnet.gateway.tenderly.co";
 
 export const reader = createPublicClient({ chain: mainnet, transport: http(READ_RPC, { timeout: 12_000, retryCount: 1 }) });
-const logsClient = createPublicClient({ chain: mainnet, transport: http(LOGS_RPC, { timeout: 20_000, retryCount: 1 }) });
 
 const ABI = parseAbi([
   "function totalSupply() view returns (uint256)",
   "function balanceOf(address owner) view returns (uint256)",
   "function ownerOf(uint256 tokenId) view returns (address)",
+  "function ownersInRange(uint256 fromId, uint256 toId) view returns (address[] owners)",
 ]);
-const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)");
 const contract = HER_ERA.contract as Address;
 
 let supplyMemo: { at: number; minted: number } | null = null;
@@ -36,8 +38,6 @@ export async function heldBy(address: string): Promise<number> {
   return Number(await reader.readContract({ address: contract, abi: ABI, functionName: "balanceOf", args: [address as Address] }));
 }
 
-export type HeldToken = { tokenId: number; address: string };
-
 /**
  * HER ERA currently in this wallet that can unlock Tapped In.
  * Minted or bought, both count. Tokens sitting in a team or mint wallet do not,
@@ -51,24 +51,27 @@ export async function claimableHeldBy(address: string): Promise<HeldToken[]> {
   // Same wallet asked twice within 30 seconds (double-click, panel plus page): reuse the answer instead of re-reading the chain.
   const hit = heldMemo.get(me);
   if (hit && Date.now() - hit.at < 30_000) return hit.tokens;
-  const logs = await logsClient.getLogs({
-    address: contract,
-    event: TRANSFER,
-    args: { to: address as Address },
-    fromBlock: HER_ERA.deployBlock,
-    toBlock: "latest",
-  });
-  const ids = [...new Set(logs.map((l) => Number(l.args.tokenId)).filter((id) => id >= 1 && id <= HER_ERA.maxSupply))];
-  const owners = await Promise.all(
-    ids.map((id) => reader.readContract({ address: contract, abi: ABI, functionName: "ownerOf", args: [BigInt(id)] }).catch(() => null)),
+
+  const rules = { maxSupply: HER_ERA.maxSupply, isTeamWallet };
+  const scanned = await Promise.all(
+    ownerScanRanges(HER_ERA.maxSupply).map(async ([fromId, toId]) => {
+      const owners = await reader.readContract({
+        address: contract,
+        abi: ABI,
+        functionName: "ownersInRange",
+        args: [BigInt(fromId), BigInt(toId)],
+      });
+      if (owners.length !== toId - fromId + 1) {
+        throw new Error(`HER ERA owner read for ${fromId}-${toId} returned ${owners.length} rows`);
+      }
+      return { fromId, owners };
+    }),
   );
-  const tokens = ids
-    .filter((_, i) => {
-      const owner = owners[i]?.toLowerCase();
-      return owner === me && !isTeamWallet(owner);
-    })
-    .sort((a, b) => a - b)
-    .map((tokenId) => ({ tokenId, address: me }));
+  const tokens = tokensOwnedBy(me, scanned, rules);
+  // balanceOf is a second view of the same fact. If they disagree the scan is incomplete, so fail
+  // the check instead of saving a short count. Nothing is memoized unless they agree.
+  assertHeldMatchesBalance(await heldBy(me), tokens.length);
+
   heldMemo.set(me, { at: Date.now(), tokens });
   if (heldMemo.size > 200) heldMemo.delete(heldMemo.keys().next().value as string);
   return tokens;
