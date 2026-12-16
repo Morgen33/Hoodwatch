@@ -4,6 +4,7 @@ import { getUser } from "@/lib/supabase/server";
 import { getStripe, priceId } from "@/lib/billing/stripe";
 import { ensureCustomer } from "@/lib/billing/customer";
 import { checkCode, isRedeemableFreeCoupon } from "@/lib/billing/codes";
+import { confirmPageHtml } from "@/lib/billing/copy";
 import { CARD_UP_FRONT, LIVE_STATUSES, TRIAL_DAYS } from "@/lib/billing/plans";
 import { allow, clientIp } from "@/lib/ratelimit";
 
@@ -23,7 +24,7 @@ import { allow, clientIp } from "@/lib/ratelimit";
 // codes still work there. If the person is already in a trial, mode=now opens a setup-mode Checkout to save a card, and
 // finishPayNow() ends the trial on that same subscription so the first month is charged once.
 // POST starts checkout. GET never changes anything: signed out it goes to X sign-in and comes back; signed in it shows a one-button
-// confirm page that POSTs (so "Start free trial" can carry through X sign-in, and no link or image on another site can start a checkout).
+// confirm page that POSTs (so the button can carry through X sign-in, and no link or image on another site can start a checkout).
 
 const PER_USER = { max: 8, windowSeconds: 60 * 60 };
 const PER_IP = { max: 20, windowSeconds: 60 * 60 };
@@ -141,8 +142,6 @@ export async function POST(req: Request) {
   return start(req, { promo: String(form?.get("promo") ?? form?.get("code") ?? ""), mode: String(form?.get("mode") ?? "") });
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const promo = (q.get("promo") ?? "").slice(0, 64);
@@ -156,11 +155,6 @@ export async function GET(req: Request) {
     const to = `/api/billing/checkout${next.toString() ? `?${next}` : ""}`;
     return NextResponse.redirect(`${origin}/?signin=1&next=${encodeURIComponent(to)}#pricing`, 303);
   }
-  const label = mode === "now" ? "Continue to checkout" : "Continue";
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tapped In: continue</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#160509;color:#f8f2ef;font:16px system-ui,sans-serif}main{max-width:26rem;padding:2rem;text-align:center}button{background:#f2a39a;color:#160509;border:0;border-radius:999px;padding:.8rem 1.6rem;font-weight:700;font-size:1rem;cursor:pointer}p{color:#c3a9a6}</style></head>
-<body><main><h1>Tapped In</h1><p>${mode === "now" ? "Subscribe now: $10/month, billed through Stripe." : "Start your 14-day free trial. No card needed."}${promo ? " Your promo code is filled in." : ""}</p>
-<form method="post" action="/api/billing/checkout"><input type="hidden" name="promo" value="${esc(promo)}"><input type="hidden" name="mode" value="${esc(mode)}"><button type="submit">${label}</button></form>
-<p><a style="color:#f2a39a" href="/dashboard/billing">Back to Plan &amp; billing</a></p></main></body></html>`;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  // Read-only page: one button, which POSTs. A promo link does not promise the 14-day trial.
+  return new Response(confirmPageHtml({ promo, mode }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
