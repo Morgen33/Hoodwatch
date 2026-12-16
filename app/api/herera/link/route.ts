@@ -3,7 +3,7 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { signatureValid } from "@/lib/herera/chain";
 import { LINK_MESSAGE_TTL_MS, isTeamWallet, linkMessage } from "@/lib/herera/config";
-import { HerEraError, refreshHolder } from "@/lib/herera/holder";
+import { HerEraError, LINKED_CHAIN_UNREAD, refreshHolder } from "@/lib/herera/holder";
 import { allow } from "@/lib/ratelimit";
 
 // Links a wallet to the signed-in host after checking they signed our message with it. No transaction, no gas.
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     const r = await refreshHolder(user.id);
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
-    const msg = e instanceof HerEraError ? e.message : "Linked, but couldn't read the chain just now. It'll update shortly.";
+    const msg = e instanceof HerEraError ? e.message : LINKED_CHAIN_UNREAD;
     return NextResponse.json({ ok: true, warning: msg });
   }
 }

@@ -5,8 +5,8 @@ import { HerEraError, refreshHolderIfStale } from "@/lib/herera/holder";
 
 // The host's linked wallet and how many HER ERA currently unlock their plan. Also refreshes holder status.
 export async function GET(req: Request) {
-  // The panel loads this on every visit, and each full check reads the whole collection's transfer logs from a public RPC.
-  // So a visit re-checks at most every 10 minutes per account; the "check again" button (?force=1) at most once a minute.
+  // The panel loads this on every visit. A visit re-checks at most every 10 minutes per account;
+  // the "check again" button (?force=1) at most once a minute. A failed read is not counted as fresh.
   const force = new URL(req.url).searchParams.get("force") === "1";
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
