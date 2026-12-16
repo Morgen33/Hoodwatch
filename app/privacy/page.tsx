@@ -9,7 +9,7 @@ export default function Privacy() {
   return (
     <PlainPage>
       <h1 className="text-3xl font-black tracking-tight">Privacy Policy</h1>
-      <p className="muted">Last updated December 15, 2026. Plain English, because you should be able to read it.</p>
+      <p className="muted">Last updated December 16, 2026. Plain English, because you should be able to read it.</p>
 
       <div className="card space-y-2">
         <div className="font-bold">The short version</div>

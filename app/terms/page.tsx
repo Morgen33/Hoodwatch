@@ -5,17 +5,11 @@ import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
 
 export const metadata = { title: "Terms — Tapped In" };
 
-/** Marks a value the seller still has to fill in (lib/legal.ts). Shown in brackets until then; nothing is invented. */
-function Placeholder({ children }: { children: string }) {
-  const open = children.includes("[[");
-  return open ? <mark style={{ background: "#facc15", color: "#000", padding: "0 .25em", borderRadius: 3 }}>{children}</mark> : <span>{children}</span>;
-}
-
 export default function Terms() {
   return (
     <PlainPage>
       <h1 className="font-display text-4xl tracking-tight">Terms of use</h1>
-      <p className="muted">Last updated December 15, 2026. Plain English, because you should be able to read it.</p>
+      <p className="muted">Last updated December 16, 2026. Plain English, because you should be able to read it.</p>
 
       <h2 className="text-lg font-bold pt-2">What Tapped In is</h2>
       <p>
@@ -49,8 +43,8 @@ export default function Terms() {
 
       <h2 className="text-lg font-bold pt-2">Who you&apos;re dealing with</h2>
       <p>
-        Tapped In is sold by <Placeholder>{SELLER.legalName}</Placeholder>, based in <Placeholder>{SELLER.state}</Placeholder>.
-        Support and billing questions: <Placeholder>{SELLER.supportEmail}</Placeholder>.
+        Tapped In is sold by {SELLER.legalName}, based in {SELLER.state}.
+        Support and billing questions: <a className="link" href={`mailto:${SELLER.supportEmail}`}>{SELLER.supportEmail}</a>.
       </p>
 
       <h2 className="text-lg font-bold pt-2">Using it fairly</h2>
@@ -69,7 +63,7 @@ export default function Terms() {
 
       <h2 className="text-lg font-bold pt-2">Governing law</h2>
       <p>
-        These terms are governed by the laws of the State of <Placeholder>{SELLER.state}</Placeholder>, USA, without regard to its conflict-of-law rules.
+        These terms are governed by the laws of the State of {SELLER.state}, USA, without regard to its conflict-of-law rules.
         Any dispute that can&apos;t be settled by email goes to the courts of that state. Rights you have under consumer law where you live still apply.
       </p>
 
