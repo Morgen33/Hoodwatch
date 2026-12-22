@@ -44,7 +44,7 @@ const FAQ: [string, React.ReactNode][] = [
   ],
   [
     "Where do promo codes go?",
-    "Start the free trial or subscribe, and type it in \"Add promotion code\" on Stripe's checkout page. If someone sent you a link with the code in it, it's already filled in.",
+    "Open Plan & billing and type it in Have a promo code? We'll take you to checkout with the code filled in. You can also type it in \"Add promotion code\" on Stripe's checkout page. If someone sent you a link with the code in it, it's already filled in.",
   ],
   [
     "What happens if I cancel or my trial ends?",
@@ -199,19 +199,23 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <div className="mx-auto max-w-6xl px-5 py-20">
           <div className="eyebrow">Pricing</div>
           <h2 className="mt-3 font-display text-4xl sm:text-5xl tracking-tight">
-            Two ways in: <em className="italic" style={{ color: "var(--accent)" }}>subscribe, or hold one HER ERA.</em>
+            Three ways in: <em className="italic" style={{ color: "var(--accent)" }}>subscribe, use a promo code, or hold one HER ERA.</em>
           </h2>
-          <div className="mt-6 grid gap-3 md:grid-cols-2 max-w-4xl">
+          <div className="mt-6 grid gap-3 md:grid-cols-3 max-w-5xl">
             <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
               <div className="font-bold">1. Subscribe</div>
-              <p className="text-sm muted mt-1">${PRICE}/month. Try it free for {TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now. Got a promo code? Add it at checkout.</p>
+              <p className="text-sm muted mt-1">${PRICE}/month. Try it free for {TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now.</p>
             </div>
             <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
-              <div className="font-bold">2. Hold one HER ERA</div>
+              <div className="font-bold">2. Use a promo code</div>
+              <p className="text-sm muted mt-1">Got a code? Enter it on your Plan &amp; billing page. We&apos;ll open checkout with it filled in.</p>
+            </div>
+            <div className="rounded-2xl p-4" style={{ background: "var(--panel)", border: "1px solid var(--line)" }}>
+              <div className="font-bold">3. Hold one HER ERA</div>
               <p className="text-sm muted mt-1">Link the wallet that holds it. The whole plan is free for as long as you keep it. <a className="link" href="#mint">How it works</a></p>
             </div>
           </div>
-          <p className="mt-4 text-sm muted max-w-3xl">Either way you get the same thing: everything below. Or stay on Free for as long as you like.</p>
+          <p className="mt-4 text-sm muted max-w-3xl">Any of these unlocks the same thing: everything below. Or stay on Free for as long as you like.</p>
           <div className="mt-10">
             <PricingCards signedIn={signedIn} unlocked={unlocked} promo={promo} />
           </div>

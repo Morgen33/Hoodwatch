@@ -63,7 +63,7 @@ export default async function ExtensionPage() {
             {unlocked ? (
               "The extension shows who reacted, the leaderboard, giveaways and Post to Jumbotron."
             ) : (
-              <>The extension shows live emoji totals. The leaderboard, who reacted, giveaways and Post to Jumbotron need the full plan. <Link className="link" href="/dashboard/billing">Unlock</Link></>
+              <>The extension shows live emoji totals. The leaderboard, who reacted, giveaways and Post to Jumbotron need the full plan. <Link className="link" href="/dashboard/billing">Unlock</Link>. Got a code? Enter it on your <Link className="link" href="/dashboard/billing#promo">Plan &amp; billing</Link> page.</>
             )}
           </div>
         </div>

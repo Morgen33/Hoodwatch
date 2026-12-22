@@ -3,15 +3,18 @@ import type Stripe from "stripe";
 import { getUser } from "@/lib/supabase/server";
 import { getStripe, priceId } from "@/lib/billing/stripe";
 import { ensureCustomer } from "@/lib/billing/customer";
-import { checkCode, isRedeemableFreeCoupon } from "@/lib/billing/codes";
+import { checkCode, isRedeemableFreeCoupon, type CodeProblem } from "@/lib/billing/codes";
 import { confirmPageHtml } from "@/lib/billing/copy";
 import { CARD_UP_FRONT, LIVE_STATUSES, TRIAL_DAYS } from "@/lib/billing/plans";
+import { codeBoxProblemQuery, typedPromo } from "@/lib/billing/promoBox";
 import { allow, clientIp } from "@/lib/ratelimit";
 
 // The one way to subscribe: Stripe Checkout for the Tapped In plan, with a free trial the first time.
 //
-// Promo codes are typed into Stripe's own "Add promotion code" box (allow_promotion_codes). A ?promo= link pre-applies
-// its code instead, so the person lands on Checkout with it already on.
+// Promo codes are typed into Stripe's own "Add promotion code" box (allow_promotion_codes). A ?promo= link, or the
+// "Have a promo code?" box on Plan & billing (intent=code), pre-applies its code instead, so the person lands on
+// Checkout with it already on. The code box stays on Plan & billing with a plain message when a code can't be
+// pre-applied, and still offers Continue to checkout so Stripe's own promo box is available.
 //
 // Cards: CARD_UP_FRONT (lib/billing/plans.ts) is the single switch.
 //  - false (default): payment_method_collection "if_required". The trial starts with no card; if none is added before it
@@ -29,18 +32,22 @@ import { allow, clientIp } from "@/lib/ratelimit";
 const PER_USER = { max: 8, windowSeconds: 60 * 60 };
 const PER_IP = { max: 20, windowSeconds: 60 * 60 };
 
-async function start(req: Request, input: { promo: string; mode: string }) {
+async function start(req: Request, input: { promo: string; mode: string; intent: string }) {
   const origin = new URL(req.url).origin;
   const back = (q: string) => NextResponse.redirect(`${origin}/dashboard/billing?${q}`, 303);
+  const fromCodeBox = input.intent === "code";
+  const typed = typedPromo(input.promo);
 
   const { supabase, user } = await getUser();
   if (!user) {
     const q = new URLSearchParams();
-    if (input.promo) q.set("promo", input.promo);
+    if (typed) q.set("promo", typed);
     if (input.mode === "now") q.set("mode", "now");
     const next = `/api/billing/checkout${q.toString() ? `?${q}` : ""}`;
     return NextResponse.redirect(`${origin}/?signin=1&next=${encodeURIComponent(next)}#pricing`, 303);
   }
+
+  if (fromCodeBox && !typed) return back("code=empty");
 
   const stripe = getStripe();
   if (!stripe) return back("checkout=not_configured");
@@ -80,14 +87,17 @@ async function start(req: Request, input: { promo: string; mode: string }) {
   try {
     // A ?promo= link: check the code and put it on Checkout for them. If it doesn't check out, they still get Checkout
     // with the promotion code box, so they can see Stripe's own message or type another.
+    // The Plan & billing code box uses the same check. If that submit can't pre-apply the code, go back with a message.
     let preApplied: { promo: Stripe.PromotionCode; free: boolean } | null = null;
-    const typed = input.promo.trim().slice(0, 64);
     if (typed) {
       const [userOk, ipOk] = await Promise.all([
         allow(`redeem:user:${user.id}`, PER_USER.max, PER_USER.windowSeconds),
         allow(`redeem:ip:${clientIp(req)}`, PER_IP.max, PER_IP.windowSeconds),
       ]);
-      if (userOk && ipOk) {
+      const rateLimited = !(userOk && ipOk);
+      let problem: CodeProblem | null = null;
+      let notYours = false;
+      if (!rateLimited) {
         const check = await checkCode(stripe, typed);
         if (check.ok) {
           // A code made for one X account (metadata x_handle on the promotion code) is only pre-applied for that account.
@@ -98,7 +108,14 @@ async function start(req: Request, input: { promo: string; mode: string }) {
             mine = String(profile?.x_handle ?? "").toLowerCase() === forHandle;
           }
           if (mine) preApplied = { promo: check.promo, free: isRedeemableFreeCoupon(check.coupon) };
+          else notYours = true;
+        } else {
+          problem = check.problem;
         }
+      }
+      if (fromCodeBox) {
+        const stay = codeBoxProblemQuery({ typed, rateLimited, problem, notYours });
+        if (stay) return back(stay);
       }
     }
 
@@ -139,7 +156,11 @@ export async function POST(req: Request) {
   const origin = req.headers.get("origin");
   if (origin && origin !== new URL(req.url).origin) return new Response("Bad origin", { status: 403 });
   const form = await req.formData().catch(() => null);
-  return start(req, { promo: String(form?.get("promo") ?? form?.get("code") ?? ""), mode: String(form?.get("mode") ?? "") });
+  return start(req, {
+    promo: String(form?.get("promo") ?? form?.get("code") ?? ""),
+    mode: String(form?.get("mode") ?? ""),
+    intent: String(form?.get("intent") ?? ""),
+  });
 }
 
 export async function GET(req: Request) {

@@ -15,6 +15,8 @@
   #plan b { color: #ededf0; }
   #plan .note { color: #8b8b96; margin-top: 4px; }
   #plan a { color: #c6ff3d; }
+  a.upgrade { display: block; box-sizing: border-box; width: 100%; margin-top: 10px; padding: 8px; background: #c6ff3d; color: #0b0b0d; border-radius: 8px; font-weight: 700; text-align: center; text-decoration: none; }
+  a.upgrade[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -24,6 +26,7 @@
   <button id="save">Save key</button>
   <div id="status"></div>
   <div id="plan"></div>
+  <a id="upgrade" class="upgrade" href="https://tappedin.fun/dashboard/billing" target="_blank" rel="noopener noreferrer">Upgrade or use a code</a>
   <script src="popup.js"></script>
 </body>
 </html>

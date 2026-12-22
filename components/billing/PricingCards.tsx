@@ -90,7 +90,7 @@ export async function PricingCards({ signedIn, unlocked, promo }: Props) {
             {!unlocked && trialAvailable && startTrial}
             {!unlocked && subscribeNow}
             <p className="text-xs muted text-center">
-              Got a promo code? Add it at checkout. Or <a className="link" href="#mint">hold {HOLD_TO_UNLOCK} HER ERA</a> and all of this is free.
+              Got a code? Enter it on your Plan &amp; billing page. Or <a className="link" href="#mint">hold {HOLD_TO_UNLOCK} HER ERA</a> and all of this is free.
             </p>
           </div>
         </div>

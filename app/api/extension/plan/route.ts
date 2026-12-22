@@ -33,7 +33,7 @@ const CORS = {
 
 function reply(site: string, plan: Plan, extra: Record<string, unknown> = {}, status = 200) {
   return NextResponse.json(
-    { plan, features: extensionFeatures(plan), upgradeUrl: `${site}/#pricing`, checkedAt: Date.now(), latest: EXTENSION_VERSION, updateUrl: `${SITE}/dashboard/extension`, ...extra },
+    { plan, features: extensionFeatures(plan), upgradeUrl: `${site}/dashboard/billing`, checkedAt: Date.now(), latest: EXTENSION_VERSION, updateUrl: `${SITE}/dashboard/extension`, ...extra },
     { status, headers: CORS },
   );
 }

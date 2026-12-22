@@ -15,7 +15,7 @@ const HELP: [string, React.ReactNode][] = [
   ],
   [
     "Where do promo codes go?",
-    <>Start the free trial or subscribe from <Link className="link" href="/dashboard/billing">Plan &amp; billing</Link>, then type the code in &quot;Add promotion code&quot; on Stripe&apos;s checkout page. If someone sent you a link with the code in it, the code is already filled in.</>,
+    <>Open <Link className="link" href="/dashboard/billing#promo">Plan &amp; billing</Link> and type it in Have a promo code? We&apos;ll take you to checkout with the code filled in. You can also type it in &quot;Add promotion code&quot; on Stripe&apos;s checkout page. If someone sent you a link with the code in it, the code is already filled in.</>,
   ],
   [
     "How do I keep the plan after my trial?",
