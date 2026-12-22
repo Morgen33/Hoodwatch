@@ -17,7 +17,7 @@
   const dlog = (...a) => { if (debug) console.log("%c[TappedIn]", "color:#c6ff3d;background:#0b0b0d;padding:1px 4px", ...a); };
   const state = { room: null, connected: false, count: 0, listeners: null, feed: [], board: new Map(), emojiTotals: new Map(), sync: "idle", min: false, tab: "feed", tabPicked: false,
     // What this key's owner gets. Starts on the Free view (live emoji counts only) until Tapped In answers; the background fills it in.
-    plan: { plan: "free", state: "pending", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/#pricing" } };
+    plan: { plan: "free", state: "pending", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/dashboard/billing" } };
   const can = (f) => !!(state.plan && state.plan.features && state.plan.features[f] === true);
   const give = { mode: "all", emoji: "👏", excludeMe: true, excludeCohosts: true, extra: "", busy: false, rolling: false, rollHandle: null, winner: null, history: [], error: "", copied: false };
 
@@ -1969,7 +1969,7 @@
     const f = {};
     for (const k of ["feed", "leaderboard", "giveaway", "post"]) f[k] = p.features[k] === true;
     state.plan = { plan: String(p.plan || "free").slice(0, 12), state: String(p.state || "ok").slice(0, 12), features: f,
-      upgradeUrl: /^https:\/\/(tappedin\.fun|tappedin-spaces\.vercel\.app)\//.test(p.upgradeUrl || "") ? p.upgradeUrl : "https://tappedin.fun/#pricing" };
+      upgradeUrl: /^https:\/\/(tappedin\.fun|tappedin-spaces\.vercel\.app)\//.test(p.upgradeUrl || "") ? p.upgradeUrl : "https://tappedin.fun/dashboard/billing" };
   }
   function pick(tab) { state.tab = tab; state.tabPicked = true; render(); }
   function recheckPlan() { state.plan.state = "checking"; render(); post("plan?", { force: true }); }
@@ -1988,10 +1988,11 @@
       h("div", { style: { fontWeight: "700", marginBottom: "4px" } }, TAB_NAME[tab] + " is part of the full Tapped In plan"),
       // Digits inherit font-variant-emoji: emoji from the panel (so reactions stay in color). That pulls 7 and 1 from the emoji font, which has padded advance widths, and it reads as "$ 7 /mo or hold  1  HER ERA". Force text presentation on this line.
       h("div", { style: Object.assign({}, muted, { fontSize: "12px", fontFamily: "system-ui, sans-serif", fontVariantEmoji: "text" }) }, "Free shows the live emoji counts. Unlock everything with Tapped In — $10/mo, 14 days free, or hold 1 HER ERA."),
+      h("div", { style: Object.assign({}, muted, { marginTop: "6px", fontSize: "12px" }) }, "Have a code? Enter it on your Plan & billing page."),
       note ? h("div", { style: Object.assign({}, muted, { marginTop: "6px" }) }, note) : null,
       h("div", { style: { marginTop: "8px", display: "flex", alignItems: "center", flexWrap: "wrap", rowGap: "4px" } },
-        h("a", { href: state.plan.upgradeUrl, target: "_blank", rel: "noopener noreferrer", "data-tiupgrade": "1",
-          style: { background: "#c6ff3d", color: "#0b0b0d", borderRadius: "7px", padding: "3px 9px", fontSize: "11px", fontWeight: "700", textDecoration: "none", marginRight: "6px" } }, "See plans"),
+        h("a", { href: "https://tappedin.fun/dashboard/billing", target: "_blank", rel: "noopener noreferrer", "data-tiupgrade": "1",
+          style: { background: "#c6ff3d", color: "#0b0b0d", borderRadius: "7px", padding: "3px 9px", fontSize: "11px", fontWeight: "700", textDecoration: "none", marginRight: "6px" } }, "Upgrade or use a code"),
         btn("Already upgraded? Check again", recheckPlan))));
   }
 

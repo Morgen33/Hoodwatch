@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FREE_SPACE_LIMIT, PRICE, TRIAL_DAYS } from "@/lib/billing/plans";
 import { PlanButton, SubscribeNowButton } from "./PlanButton";
 
-/** On the dashboard for anyone on Free: what Free is, and the two ways to get everything. */
+/** On the dashboard for anyone on Free: what Free is, and how to get everything. */
 export function FirstRunCard({ hasKey, trialAvailable = true }: { hasKey: boolean; trialAvailable?: boolean }) {
   return (
     <section className="card space-y-4" style={{ borderColor: "color-mix(in srgb, var(--accent) 55%, transparent)" }}>
@@ -11,7 +11,7 @@ export function FirstRunCard({ hasKey, trialAvailable = true }: { hasKey: boolea
         <h2 className="mt-1 font-display text-2xl tracking-tight">Free shows live emoji totals and your last {FREE_SPACE_LIMIT} Spaces.</h2>
         <p className="text-sm muted mt-1">
           The leaderboard and who-reacted feed in the extension, giveaways, Post to Jumbotron, your full history, recaps, allowlists and
-          sponsor reports come with the full plan. Two ways to get it:
+          sponsor reports come with the full plan. Subscribe, use a promo code, or hold one HER ERA:
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
@@ -21,7 +21,7 @@ export function FirstRunCard({ hasKey, trialAvailable = true }: { hasKey: boolea
             {trialAvailable
               ? `Try it free for ${TRIAL_DAYS} days, no card needed. Want to skip the trial? Subscribe now.`
               : "Your free trial has been used, so this starts a paid month today."}{" "}
-            Got a promo code? Add it at checkout.
+            Got a promo code? Enter it on your <Link className="link" href="/dashboard/billing#promo">Plan &amp; billing</Link> page.
           </p>
           {trialAvailable && <PlanButton primary>Start {TRIAL_DAYS} days free</PlanButton>}
           <SubscribeNowButton primary={!trialAvailable}>{trialAvailable ? "Or subscribe" : "Subscribe"} now — ${PRICE}/month</SubscribeNowButton>

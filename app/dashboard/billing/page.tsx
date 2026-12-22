@@ -6,6 +6,7 @@ import { CODE_MESSAGES, type CodeProblem } from "@/lib/billing/codes";
 import { billingStatusNote, checkoutCoveredByCode } from "@/lib/billing/copy";
 import { FREE_FEATURES, FREE_SPACE_LIMIT, LIVE_STATUSES as LIVE, PAID_FEATURES, PRICE, TRIAL_DAYS, TRIAL_SENTENCE } from "@/lib/billing/plans";
 import { PlanButton, PortalButton, SubscribeNowButton } from "@/components/billing/PlanButton";
+import { PromoCodeForm } from "@/components/billing/PromoCodeForm";
 import { ConnectExtension } from "@/components/billing/ConnectExtension";
 import { TrialNotice } from "@/components/billing/TrialNotice";
 import { LocalTime } from "@/components/LocalTime";
@@ -129,7 +130,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
         </h1>
         {!unlocked && (
           <p className="muted mt-2">
-            You&apos;re on Free. There are two ways to get the full plan: subscribe, or hold one HER ERA. Either way you get the same thing.
+            You&apos;re on Free. Subscribe, enter a promo code, or hold one HER ERA. Each one unlocks the same full plan.
           </p>
         )}
       </div>
@@ -162,6 +163,8 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
         <ConnectExtension hasKey={!!profile?.ingest_token_hash} seenAt={(profile?.extension_seen_at as string | null) ?? null} highlight={justUnlocked} />
       )}
 
+      {!unlocked && <PromoCodeForm promo={promo} showContinue={!!codeError && !!promo} />}
+
       {!unlocked && (
         <section className="grid gap-4 md:grid-cols-2">
           <div className="card flex flex-col" style={{ borderColor: "var(--accent)" }}>
@@ -184,7 +187,7 @@ export default async function Billing({ searchParams }: PageProps<"/dashboard/bi
             <div className="mt-auto pt-5 space-y-2">
               {trialAvailable && <PlanButton primary promo={promo}>Start {TRIAL_DAYS} days free</PlanButton>}
               <SubscribeNowButton promo={promo} primary={!trialAvailable}>Subscribe — ${PRICE}/month</SubscribeNowButton>
-              <p className="text-xs muted text-center">Got a promo code? Add it at checkout.</p>
+              <p className="text-xs muted text-center">Have a promo code? Enter it in the box above.</p>
             </div>
           </div>
           <div className="card flex flex-col">

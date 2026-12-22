@@ -16,7 +16,7 @@ function boot({ session = {}, fetchImpl } = {}) {
     set: async (o) => { Object.assign(store, JSON.parse(JSON.stringify(o))); },
   });
   const chrome = {
-    runtime: { getManifest: () => ({ version: '1.26.1' }), onMessage: { addListener: (f) => listeners.push(f) } },
+    runtime: { getManifest: () => ({ version: '1.26.2' }), onMessage: { addListener: (f) => listeners.push(f) } },
     storage: { local: area(local), session: area(sess), onChanged: { addListener() {} } },
     tabs: { sendMessage: () => Promise.resolve(), query: async () => [], onRemoved: { addListener() {} } },
   };
@@ -79,7 +79,11 @@ const react = (b, n) => { for (let i = 0; i < n; i++) b.send({ hw: true, type: '
 
   // 4. manifest
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-  ok(m.version === '1.26.1', 'manifest is 1.26.1');
+  ok(m.version === '1.26.2', 'manifest is 1.26.2');
+  const popup = fs.readFileSync(path.join(__dirname, '../popup.html'), 'utf8');
+  ok(popup.includes('Upgrade or use a code') && popup.includes('https://tappedin.fun/dashboard/billing'), 'popup has Upgrade or use a code to Plan & billing');
+  const popupJs = fs.readFileSync(path.join(__dirname, '../popup.js'), 'utf8');
+  ok(popupJs.includes('showUpgrade(!paid)'), 'popup hides the upgrade button on the full plan');
   ok(!JSON.stringify(m).includes('twitter.com'), 'no twitter.com match');
   ok(m.content_scripts.some((s) => s.js.includes('connect.js') && s.matches.every((x) => x.startsWith('https://tappedin.fun/dashboard/'))), 'connect.js only on tappedin.fun/dashboard');
   ok(!(m.permissions || []).some((p) => ['tabs', 'cookies', 'webRequest', 'scripting'].includes(p)), 'still no tabs/cookies/webRequest/scripting permissions');

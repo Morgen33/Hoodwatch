@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 
-export type CodeProblem = "used" | "unknown" | "expired" | "inactive" | "slow" | "notyours";
+export type CodeProblem = "used" | "unknown" | "expired" | "inactive" | "slow" | "notyours" | "empty";
 
 export type CodeCheck =
   | { ok: true; promo: Stripe.PromotionCode; coupon: Stripe.Coupon }
@@ -14,6 +14,7 @@ export const CODE_MESSAGES: Record<CodeProblem, string> = {
   inactive: "That code isn't active anymore.",
   slow: "Too many code tries for now. Wait an hour and try again, or ask whoever gave you the code to check it.",
   notyours: "That code was made for a different X account. Sign in with the account it was made for.",
+  empty: "Type a promo code first.",
 };
 
 const now = () => Date.now() / 1000;

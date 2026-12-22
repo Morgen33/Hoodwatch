@@ -8,10 +8,10 @@ const FLUSH_MS = 4000;
 // If Tapped In can't be reached we keep the last good answer for a few hours (so a hiccup mid-Space doesn't lock a paying host out),
 // then fall back to Free. No key, or a key we can't confirm, is Free. Counting and syncing never depend on the plan.
 const PLAN_URL = "https://tappedin.fun/api/extension/plan";
-const EXT_VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch { return "1.26.1"; } })();
+const EXT_VERSION = (() => { try { return chrome.runtime.getManifest().version; } catch { return "1.26.2"; } })();
 const PLAN_FRESH_MS = 5 * 60 * 1000;
 const PLAN_GRACE_MS = 6 * 60 * 60 * 1000;
-const FREE_PLAN = { plan: "free", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/#pricing" };
+const FREE_PLAN = { plan: "free", features: { feed: false, leaderboard: false, giveaway: false, post: false }, upgradeUrl: "https://tappedin.fun/dashboard/billing" };
 let planInflight = null;
 
 async function getPlan(force) {

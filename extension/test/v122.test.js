@@ -56,7 +56,7 @@ const send = (w, type, data) => w.dispatchEvent(new w.MessageEvent('message', { 
   ok(hist && hist.init && hist.init.credentials === 'omit', 'history poll goes to the chat host without X cookies');
   // upgrade link
   t.hw._setPlan({ plan: 'free', features: {}, upgradeUrl: 'https://evil.example/' });
-  ok(t.hw._plan().upgradeUrl === 'https://tappedin.fun/#pricing', 'foreign upgrade link replaced by tappedin.fun');
+  ok(t.hw._plan().upgradeUrl === 'https://tappedin.fun/dashboard/billing', 'foreign upgrade link replaced by tappedin.fun');
   t.hw._setPlan({ plan: 'free', features: {}, upgradeUrl: 'https://tappedin-spaces.vercel.app/#pricing' });
   ok(t.hw._plan().upgradeUrl === 'https://tappedin-spaces.vercel.app/#pricing', 'old-domain upgrade link still accepted');
   t.hw._setPlan({ plan: 'free', features: {}, upgradeUrl: 'https://tappedin.fun/#pricing' });
